@@ -37,6 +37,44 @@ MonoBehaviour:
   glide2Delay: 1
   leaveSpotDistance: 0.5
   leaveSpotDimTime: 0.5
+  hintDistance: 1.5
+  hintBelowGaze: 0.12
+  hintFollowLag: 0.35
+  hintPitchMin: -55
+  hintPitchMax: 35
+  hintArrowLength: 0.3
+  hintArrowNearAngle: 25
+  hintArrowEdgeAngle: 20
+  hintArrowMaxTilt: 30
+  hintBehindCone: 2
+  harnessLookHold: 1.5
+  harnessLookAngle: 30
+  harnessReach: 0.15
+  harnessPinch: 0.8
+  harnessPinchRelease: 0.5
+  harnessReturnDistance: 0.4
+  harnessSettleTime: 0.3
+  harnessGoneAfter: 2
+  smoothTurn: 1
+  smoothTurnSpeed: 90
+  turnDeadZone: 0.15
+  turnCurve: 1.2
+  turnEase: 0.1
+  armUpper: 0.3
+  armFore: 0.192
+  armStretch: 0.1
+  armElbowPole: {x: 0.6, y: -1, z: -0.25}
+  walkStepThreshold: 0.2
+  walkStepTurn: 35
+  walkStepTime: 0.45
+  walkStepPause: 0.1
+  walkStepLead: 0.1
+  walkStepReach: 0.35
+  walkStepSettle: 0.04
+  earlyFallSide: 0.45
+  earlyFallDwell: 0.6
+  earlyFallFromS: 0.05
+  earlyFallBlack: 2
   fallVariant: 0
   gravity: 9.8
   variantBBlackDelay: 0.08

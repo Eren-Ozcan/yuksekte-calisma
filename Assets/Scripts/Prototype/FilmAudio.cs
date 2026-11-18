@@ -118,6 +118,12 @@ public class FilmAudio : MonoBehaviour
     [Tooltip("Music bed (user decision 2026-12-09): a low drone with no melody, from `voices` to `kick` (Tools/make_drone.py).")]
     [SerializeField] AudioClip musicDrone;
 
+    [Header("Early fall (build contract slice 3, W4)")]
+    [Tooltip("The narrator's line in the black after an early fall (\"Daha ben soylemeden dustun\" or similar). Empty slot: " +
+             "it waits for the same narrator's recording (no TTS). Empty, the early fall goes on to `black` after the black " +
+             "with no line and no wait.")]
+    [SerializeField] AudioClip earlyFallLine;
+
     [Header("Levels")]
     [Tooltip("The drone's level: the file is -20 dBFS RMS, so 0.3 puts it near -30 LUFS, under the beds. Line-ducked.")]
     [SerializeField, Range(0f, 1f)] float droneLevel = 0.3f;
@@ -165,6 +171,12 @@ public class FilmAudio : MonoBehaviour
     Loop rainLightLoop, rainHeavyLoop, windLoop, trafficLoop, plankRainLoop, tarpLoop, plasticLoop, windowRainLoop, roomToneLoop, droneLoop;
     AudioLowPassFilter trafficFilter;
     AudioSource[] voiceSources;
+    // The early fall's narrator line (W4): 2D, its own source, so the site's stop never cuts it. Made the first time a
+    // line plays (an empty slot makes nothing).
+    AudioSource earlyFallSource;
+    // After an early fall (W4) the voice track stays silent up to this film time: the end of the spoken span the jump
+    // lands in (the last line before the cut runs to 109.64 s), so no fragment of a skipped line is heard.
+    float earlyFallMuteUntil = float.NegativeInfinity;
     // Voice B's doubles, per voice line (empty for the others).
     AudioSource[][] doubleSources;
     int nextVoice;
@@ -187,6 +199,14 @@ public class FilmAudio : MonoBehaviour
     public float LineDuck { get; private set; } = 1f;
     /// <summary>Raised when a one-shot starts (clip, film time); for checks.</summary>
     public event Action<AudioClip, float> OneShotStarted;
+    /// <summary>After an early fall: the voice track is silent up to this film time (W4); -infinity otherwise.</summary>
+    public float EarlyFallMuteUntil => earlyFallMuteUntil;
+    /// <summary>The narrator's early fall line (W4); null: none yet (the empty slot).</summary>
+    public AudioClip EarlyFallLine { get => earlyFallLine; set => earlyFallLine = value; }
+    /// <summary>The source that plays the early fall line, for checks.</summary>
+    public AudioSource EarlyFallSource => earlyFallSource;
+    /// <summary>The fall rush clip (played at `kick`, and at an early fall), for checks.</summary>
+    public AudioClip FallRush => fallRush;
 
     void Awake()
     {
@@ -307,8 +327,9 @@ public class FilmAudio : MonoBehaviour
         float t = timeline.Time;
         float dt = Time.deltaTime;
         UpdateVoices(t);
-        // While the voice waits for the trainee nobody speaks: the rain and the wind come up again until it goes on.
-        float duckTo = timeline.Holding ? 1f : LineDuckTarget(t);
+        // While the voice waits for the trainee nobody speaks: the rain and the wind come up again until it goes on. The
+        // early fall's frozen clock (W4) is no line either: the rush is never ducked.
+        float duckTo = timeline.Holding || timeline.Frozen ? 1f : LineDuckTarget(t);
         LineDuck = Mathf.MoveTowards(LineDuck, duckTo, (1f - lineDuck) / Mathf.Max(0.01f, duckTo < LineDuck ? lineDuckAttack : lineDuckRelease) * dt);
         foreach (var loop in loops)
         {
@@ -461,12 +482,16 @@ public class FilmAudio : MonoBehaviour
     }
 
     /// <summary>
-    /// 0 inside a mute window (a placed voice clip speaks there), 1 elsewhere, with 40 ms ramps. Public for tests.
+    /// 0 inside a mute window (a placed voice clip speaks there), 1 elsewhere, with 40 ms ramps. After an early fall (W4)
+    /// also 0 up to the end of the spoken span the film went on in (<see cref="EarlyFallMuteUntil"/>), rising over the
+    /// same ramp after it. Public for tests.
     /// </summary>
     public float NarrationLevelAt(float t)
     {
         const float ramp = 0.04f;
         float level = 1f;
+        if (!float.IsNegativeInfinity(earlyFallMuteUntil))
+            level = Mathf.InverseLerp(earlyFallMuteUntil, earlyFallMuteUntil + ramp, t);
         void Window(float a, float b)
         {
             float inside = Mathf.Min(Mathf.InverseLerp(a - ramp, a, t), 1f - Mathf.InverseLerp(b, b + ramp, t));
@@ -680,6 +705,7 @@ public class FilmAudio : MonoBehaviour
 
     void Begin(float t)
     {
+        earlyFallMuteUntil = float.NegativeInfinity;
         running = true;
         site = true;
         Started = 0;
@@ -806,12 +832,61 @@ public class FilmAudio : MonoBehaviour
     AudioClip Pick(AudioClip[] clips) => clips[rng.Next(clips.Length)];
     float Range(float a, float b) => a + (float)rng.NextDouble() * (b - a);
 
+    /// <summary>
+    /// The early fall (build contract slice 3, W4): all of the site stops at once (beds, loops, one-shots), the voice clips
+    /// stop and every one placed before resumeAt (the film goes on at `black`) is skipped, so no inner voice is heard;
+    /// then the fall rush plays (2D, as at `kick`), never ducked.
+    /// </summary>
+    public void EarlyFall(float resumeAt)
+    {
+        StopSite();
+        if (voices != null && voiceSources != null)
+        {
+            for (int i = 0; i < voices.Length && i < voiceSources.Length; i++)
+            {
+                if (float.IsNaN(resumeAt) || voices[i].start < resumeAt) started.Add(i);
+                // Stop cancels a clip scheduled a little ahead (PlayScheduled) too.
+                if (started.Contains(i))
+                {
+                    voiceSources[i].Stop();
+                    foreach (var d in doubleSources[i]) d.Stop();
+                }
+            }
+        }
+        LineDuck = 1f;
+        // The voice track goes on at resumeAt: silent until the spoken span there ends (the tail of the last line).
+        earlyFallMuteUntil = resumeAt;
+        if (!float.IsNaN(resumeAt) && speechSpans != null)
+            foreach (var span in speechSpans)
+                if (resumeAt >= span.x - lineDuckAttack && resumeAt <= span.y) earlyFallMuteUntil = Mathf.Max(earlyFallMuteUntil, span.y);
+        if (float.IsNaN(earlyFallMuteUntil)) earlyFallMuteUntil = float.NegativeInfinity;
+        if (narration != null) narration.volume = 0f;
+        Play2D(fallRush, 1f);
+    }
+
+    /// <summary>
+    /// The early fall's narrator line, in the black (W4). Returns its length in seconds; 0 when the slot is empty (nothing
+    /// plays, nothing waits).
+    /// </summary>
+    public float PlayEarlyFallLine()
+    {
+        if (earlyFallLine == null) return 0f;
+        if (earlyFallSource == null) earlyFallSource = NewSource("EarlyFallLine", false, 1f);
+        earlyFallSource.clip = earlyFallLine;
+        earlyFallSource.volume = 1f;
+        earlyFallSource.loop = false;
+        earlyFallSource.Play();
+        Started++;
+        return earlyFallLine.length;
+    }
+
     /// <summary>Everything of the site stops at once (the cut to black); the voice track and its clips go on.</summary>
     void StopSite()
     {
         site = false;
         sequencerOn = false;
-        foreach (var loop in loops) { loop.source.Stop(); loop.source.volume = 0f; loop.value = 0f; loop.target = 0f; }
+        // A bed duck left open (an early fall between `voices` and `one_more`, W4) must not carry into the next run.
+        foreach (var loop in loops) { loop.source.Stop(); loop.source.volume = 0f; loop.value = 0f; loop.target = 0f; loop.restore = -1f; }
         foreach (var v in pool) { v.source.Stop(); v.follow = null; }
     }
 
@@ -821,6 +896,8 @@ public class FilmAudio : MonoBehaviour
         StopSite();
         if (voiceSources != null) foreach (var s in voiceSources) s.Stop();
         if (doubleSources != null) foreach (var doubles in doubleSources) foreach (var d in doubles) d.Stop();
+        if (earlyFallSource != null) earlyFallSource.Stop();
+        earlyFallMuteUntil = float.NegativeInfinity;
         started.Clear();
         onSlab = false;
         running = false;

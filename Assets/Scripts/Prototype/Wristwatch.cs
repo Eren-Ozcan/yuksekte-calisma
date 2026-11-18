@@ -12,6 +12,11 @@ using UnityEngine;
 /// local frame: +x towards the fingers, +y out of the face, +z towards the little finger.
 /// Slice 2 (A5): the face and the digits show only from the front; from behind the face's plane they are hidden, the
 /// case and the strap stay (all renderers under children named "Face" or "Digits").
+/// Slice 3 (W2.2): the "Model" child is the worn watch (Assets/Models/Hands/Wristwatch_Worn.fbx: the bedside watch's case
+/// and face on a strap closed round the glove's cuff, the same local frame, its origin on the strap's inner face under
+/// the case). On a held left controller it sits on the left glove's WatchMount (<see cref="ControllerHands.TryGetWatchMount"/>),
+/// computed from the same hand frame as the glove, so it moves with the glove and cannot drift from it. With a tracked
+/// left hand it sits on the wrist joint as before (the same spot: WatchMount is that pose on the glove).
 /// </summary>
 public class Wristwatch : MonoBehaviour
 {
@@ -111,9 +116,8 @@ public class Wristwatch : MonoBehaviour
         }
         if (controllerHands != null)
         {
-            // The left glove on the held controller: the same wrist frame as a tracked hand.
-            if (!controllerHands.TryGetFrame(false, out frame)) return false;
-            var onGlove = PoseOnWrist(frame, backFromWrist, aboveWrist);
+            // The left glove on the held controller: on its WatchMount (slice 3, W2.2).
+            if (!controllerHands.TryGetWatchMount(out Pose onGlove)) return false;
             transform.SetPositionAndRotation(onGlove.position, onGlove.rotation);
             return true;
         }

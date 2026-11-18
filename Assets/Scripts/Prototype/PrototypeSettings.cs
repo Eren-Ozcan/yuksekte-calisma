@@ -138,14 +138,60 @@ public class PrototypeSettings : ScriptableObject
     public bool waitForever = true;
     [Tooltip("Seconds into one wait before the hint (text and arrow) shows; it stays until the action is done.")]
     public float hintDelay = 6f;
+    [Tooltip("Hint panel (slice 3, W1.1): distance along the head's forward, metres, and how far below the gaze line its " +
+             "centre sits (along the panel's own down). [test]")]
+    public float hintDistance = 1.5f;
+    public float hintBelowGaze = 0.12f;
+    [Tooltip("Seconds the hint panel takes to come most of the way after the head's yaw and pitch (smoothed, no head lock). [test]")]
+    public float hintFollowLag = 0.35f;
+    [Tooltip("The hint panel's pitch follows the head's pitch clamped to this range, degrees (up positive): looking far " +
+             "down at the plank or up at the factory leaves it at the edge of the view, not in the floor or the sky. [test]")]
+    public float hintPitchMin = -55f;
+    public float hintPitchMax = 35f;
+    [Tooltip("Hint arrow (slice 3, W1.2): its length, metres. [test]")]
+    public float hintArrowLength = 0.3f;
+    [Tooltip("A target within this angle of the gaze: the arrow sits under the text and points at it in 3D, degrees. [test]")]
+    public float hintArrowNearAngle = 25f;
+    [Tooltip("A target further off: the arrow sits on a circle of this angle round the gaze centre, on the target's side, " +
+             "and points along the target's direction on the view plane, degrees. [test]")]
+    public float hintArrowEdgeAngle = 20f;
+    [Tooltip("Off-view arrow: how far it may tilt out of the view plane towards the target's depth, degrees (more and it " +
+             "is seen end-on and stops reading as a direction). [test]")]
+    public float hintArrowMaxTilt = 30f;
+    [Tooltip("Off-view arrow: a target within this angle of straight behind has no usable side of its own on the view " +
+             "plane; the arrow shows the side the trainee has turned less since the hint showed (as for `alone`), degrees. " +
+             "Small: a target a few degrees off straight behind keeps its own side. [test]")]
+    public float hintBehindCone = 2f;
     [Tooltip("Trainer escape: both index triggers held this long during a wait complete the action (as assisted), seconds.")]
     public float trainerEscapeHold = 2f;
+
+    [Header("Harness: take it, look at it, put it back (build contract slice 3, W3)")]
+    [Tooltip("`harness` is done once the harness has been held this long while the head looks within harnessLookAngle " +
+             "of it, seconds (contract: 1.5 s). [test]")]
+    public float harnessLookHold = 1.5f;
+    [Tooltip("Looking at the held harness: the head's forward within this angle of its centre, degrees (contract: 30). [test]")]
+    public float harnessLookAngle = 30f;
+    [Tooltip("Take: the glove's or the hand's palm centre within this distance of the harness (the nearest point of its " +
+             "own mesh box, turned with it), metres (contract: 0.15). [test]")]
+    public float harnessReach = 0.15f;
+    [Tooltip("Take with a tracked hand: index pinch strength over this (contract: 0.8). [test]")]
+    public float harnessPinch = 0.8f;
+    [Tooltip("A tracked hand lets go when its index pinch strength falls under this, so a pinch that wavers round 0.8 " +
+             "does not drop the harness. [test]")]
+    public float harnessPinchRelease = 0.5f;
+    [Tooltip("Put back: let go with the harness's pivot within this distance of the pallet top (the nearest point of the " +
+             "stack's top face), it settles back to its place there, metres (contract: 0.4). [test]")]
+    public float harnessReturnDistance = 0.4f;
+    [Tooltip("Put back: the settle to its pose on the pallets takes this long, seconds (contract: 0.3). [test]")]
+    public float harnessSettleTime = 0.3f;
+    [Tooltip("Let go over the gap it falls to the street and is hidden this long after it was let go, seconds (contract: 2). [test]")]
+    public float harnessGoneAfter = 2f;
 
     [Header("Walk mode (build contract slice 2, part B; DESIGN 11.5) [test]")]
     [Tooltip("Left thumbstick walking speed at full tilt on the slab, and once the head is past the slab edge (s > 0), m/s.")]
     public float walkSpeedSlab = 0.6f;
     public float walkSpeedPlank = 0.35f;
-    [Tooltip("Thumbstick dead zone (both sticks), 0-1.")]
+    [Tooltip("Left thumbstick (walk) dead zone, 0-1; also the snap turn's. The smooth turn has its own, turnDeadZone.")]
     public float stickDeadZone = 0.2f;
     [Tooltip("Seconds the stick walk takes to reach full speed or to stop (DESIGN 12.4: no ease longer than 0.2 s).")]
     public float walkEase = 0.15f;
@@ -153,9 +199,18 @@ public class PrototypeSettings : ScriptableObject
     public float snapTurnAngle = 30f;
     public float snapTurnFlick = 0.7f;
     public float snapTurnRearm = 0.3f;
-    [Tooltip("Right thumbstick turns smoothly at smoothTurnSpeed (degrees per second) instead of snapping.")]
-    public bool smoothTurn = false;
-    public float smoothTurnSpeed = 60f;
+    [Tooltip("Right thumbstick turns smoothly and continuously, like moving a mouse (build contract slice 3, W1.3; user " +
+             "decision 2026-12-16). False: the snap turn of slice 2 (snapTurnAngle per flick).")]
+    public bool smoothTurn = true;
+    [Tooltip("Smooth turn rate at full deflection of the right stick, degrees per second. [test]")]
+    public float smoothTurnSpeed = 90f;
+    [Tooltip("Right thumbstick dead zone of the smooth turn, 0-1: no turn inside it (the walk keeps stickDeadZone). [test]")]
+    public float turnDeadZone = 0.15f;
+    [Tooltip("Smooth turn response past the dead zone: rate = smoothTurnSpeed * amount^turnCurve, amount 0-1 from the dead " +
+             "zone to full deflection. 1 is linear; a little above 1 keeps small deflections gentle. [test]")]
+    public float turnCurve = 1.2f;
+    [Tooltip("Seconds the smooth turn rate takes from rest to full rate (and back), so the start and stop do not jerk. [test]")]
+    public float turnEase = 0.1f;
     [Tooltip("Forward limit of s from the start, from the `step_on` cue and from the `one_more` cue, metres.")]
     public float walkForwardStart = 0.1f;
     public float walkForwardStepOn = 1.0f;
@@ -174,6 +229,50 @@ public class PrototypeSettings : ScriptableObject
     [Range(0f, 1f)] public float wallOpacityAt = 0.5f;
     [Range(0f, 1f)] public float wallOpacityPast = 0.8f;
     public float wallPastRamp = 0.1f;
+
+    [Header("Early fall (build contract slice 3, W4; VISION \"Early fall\")")]
+    [Tooltip("Walk mode (VoiceWaits), before `kick`: the head further than this from the plank's rest line (|d|), over the " +
+             "gap, for earlyFallDwell makes the trainee fall at once, metres (contract: 0.45, 0.10 m past the plank's side " +
+             "wall at walkSidePlank). Where the stick alone reaches further sideways (the slab part's corner over the gap, " +
+             "s up to walkNarrowFrom plus the same 0.10 m), the threshold is that reach plus the same margin, so the stick can " +
+             "never bring it (FilmDirector.EarlyFallSideAt). [test]")]
+    public float earlyFallSide = 0.45f;
+    [Tooltip("Early fall: the head must stay past earlyFallSide this long without a break, seconds (contract: 0.6). A lean " +
+             "out to look down that comes back sooner is not a fall. [test]")]
+    public float earlyFallDwell = 0.6f;
+    [Tooltip("Early fall: over the gap means s past this (the slab edge is s = 0) and before gapWidth, metres (contract: 0.05). [test]")]
+    public float earlyFallFromS = 0.05f;
+    [Tooltip("Early fall: black (with the fall rush) for this long before the optional narrator line and the jump to the " +
+             "`black` cue, seconds (contract: 2). [test]")]
+    public float earlyFallBlack = 2f;
+
+    [Header("Arms and walk-mode steps (build contract slice 3, W2.3, W2.4)")]
+    [Tooltip("Arm (ArmRig): shoulder to elbow, metres (Tools/Blender/gloves.py UpperArm, nominal length of its unit mesh). [test]")]
+    public float armUpper = 0.30f;
+    [Tooltip("Arm: elbow to the glove's SleeveEnd, metres: the contract's 0.27 m to the wrist less the 0.078 m from the " +
+             "wrist back to SleeveEnd (supervisor decision A, 2026-12-16; gloves.py Forearm). [test]")]
+    public float armFore = 0.192f;
+    [Tooltip("Arm: past its reach it stretches up to this part of its length (0.1 = 10 %); further, the sleeve ends short of the glove.")]
+    public float armStretch = 0.10f;
+    [Tooltip("Arm: the way the elbow bends, in the body's axes for the right arm (x mirrored for the left): out, down and a " +
+             "little back (gloves.py arm_ik). [test]")]
+    public Vector3 armElbowPole = new Vector3(0.6f, -1f, -0.25f);
+    [Tooltip("Walk mode (VoiceWaits): a boot steps once the body is further than this from the middle of the two boots, " +
+             "any direction, metres. A lean to look down that stays inside it moves no boot (contract: about 0.2). [test]")]
+    public float walkStepThreshold = 0.2f;
+    [Tooltip("Walk mode: turning in place makes the boots step once the body faces this far from them, degrees (contract: about 35). [test]")]
+    public float walkStepTurn = 35f;
+    [Tooltip("Walk mode: seconds one step takes (heel off, swing, heel down), and the least pause between two steps; the " +
+             "pause is skipped while the body is still past walkStepThreshold. [test]")]
+    public float walkStepTime = 0.45f;
+    public float walkStepPause = 0.1f;
+    [Tooltip("Walk mode: a step lands where the body will be when it lands plus this many seconds of its motion, at most " +
+             "walkStepReach metres ahead of the spot under the body. [test]")]
+    public float walkStepLead = 0.1f;
+    public float walkStepReach = 0.35f;
+    [Tooltip("Walk mode: after steps, once the body stands still, a boot further than this from its spot under the body " +
+             "(or turned more than 10 degrees from it) is brought there, metres. [test]")]
+    public float walkStepSettle = 0.04f;
 
     [Header("Fall (DESIGN 6.3, 13.4)")]
     public FallVariant fallVariant = FallVariant.A;

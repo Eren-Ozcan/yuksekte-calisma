@@ -11,7 +11,10 @@ using UnityEngine;
 /// The fixed film starts after 3 s without mouse movement; when the voice waits (VoiceWaits) only Space starts it
 /// (slice 2, A1). Space also starts the fixed film at once. R = back to Idle. N = the trainer's escape while the voice
 /// waits for an action (slice 2, A2: the action completes as assisted). In the trainee's eyes during a walk-mode run,
-/// W A S D or the arrow keys walk and Q / E turn, as the thumbsticks do on the headset (slice 2, B1).
+/// W A S D or the arrow keys walk and Q / E turn, as the thumbsticks do on the headset (slice 2, B1; held, Q / E turn
+/// smoothly like the right stick, slice 3, W1.3). G held = a hand takes the harness (slice 3, W3): a preview hand sits
+/// along the view, as far as the harness ahead up to previewHandReach, and takes it when that is within reach, as an
+/// index trigger does; letting go of G lets go of it.
 /// 1 / 2 / 3 / 4 = fall variant A / B / C / Void for the next run. Esc = free the mouse, click = capture it again.
 /// Only for judging layout and timing on a monitor: no stereo, no real head motion.
 /// Started with -selfTest, it takes screenshots at fixed moments into the given folder and quits (build check).
@@ -26,6 +29,8 @@ public class DesktopPreview : MonoBehaviour
     [SerializeField] float verticalFov = 75f;
     [SerializeField] float mouseSensitivity = 2f;
     [SerializeField] float flySpeed = 6f;
+    [Tooltip("Preview only: the farthest the stand-in hand for the harness (G) sits along the view, metres (an arm's length).")]
+    [SerializeField] float previewHandReach = 0.8f;
 
     float yaw;
     float pitch;
@@ -59,12 +64,20 @@ public class DesktopPreview : MonoBehaviour
         SetFlying(false);
 
         // Walk mode (slice 2, B1): the keys stand in for the thumbsticks in the trainee's eyes. W A S D or the arrows
-        // walk, Q / E turn (a press is a flick of the right stick). Nothing while flying or in the self test.
+        // walk, Q / E held turn smoothly like the right stick (slice 3, W1.3; with smoothTurn off a press is a flick).
+        // Nothing while flying or in the self test.
         var walk = FindFirstObjectByType<WalkControls>();
         if (walk != null)
         {
             walk.MoveOverride = KeyWalk;
             walk.TurnOverride = KeyTurn;
+        }
+        // The harness (slice 3, W3): G held is the right hand's index trigger, the hand a stand-in along the view.
+        harness = FindFirstObjectByType<HarnessGrab>();
+        if (harness != null)
+        {
+            harness.HandOverride = PreviewHand;
+            harness.InputOverride = right => new HarnessGrab.GrabInput(false, right && KeysWalk && Input.GetKey(KeyCode.G));
         }
 
         Cursor.lockState = CursorLockMode.Locked;
@@ -72,6 +85,22 @@ public class DesktopPreview : MonoBehaviour
     }
 
     bool KeysWalk => !flying && SelfTestFolder() == null;
+
+    HarnessGrab harness;
+
+    /// <summary>
+    /// The stand-in right hand for the harness: palm down along the view, as far ahead as the harness is (from 0.3 m up
+    /// to previewHandReach), so looking at the harness within an arm's length brings the hand to it.
+    /// </summary>
+    (bool, HandFrame) PreviewHand(bool right)
+    {
+        if (!right || !KeysWalk || harness == null) return (false, default);
+        Vector3 f = head.forward, r = head.right;
+        float along = Mathf.Clamp(Vector3.Dot(harness.Centre - head.position, f), 0.3f, previewHandReach);
+        Vector3 wrist = head.position + f * (along - 0.05f);
+        // Right hand, palm down, fingers ahead: the index on the left.
+        return (true, HandFrame.From(wrist, wrist + f * 0.09f - r * 0.035f, wrist + f * 0.08f + r * 0.035f, true));
+    }
 
     Vector2 KeyWalk()
     {
@@ -174,7 +203,7 @@ public class DesktopPreview : MonoBehaviour
         // User-facing text stays Turkish (product language).
         string help = flying
             ? "SERBEST KAMERA   Fare: bak   W A S D: git   E / Q: yukarı / aşağı   Shift: hızlı   F: karakter gözü   R: baştan   Esc: imleci bırak"
-            : "KARAKTER GÖZÜ   Fare: etrafa bak   W A S D / oklar: yürü   Q / E: dön   Boşluk: başlat   N: bekleyen adımı geç   F: serbest kamera   R: baştan   Esc: imleci bırak   Alt+F4: çık";
+            : "KARAKTER GÖZÜ   Fare: etrafa bak   W A S D / oklar: yürü   Q / E: dön   G (basılı): kemeri tut   Boşluk: başlat   N: bekleyen adımı geç   F: serbest kamera   R: baştan   Esc: imleci bırak   Alt+F4: çık";
         GUI.Label(new Rect(16, 12, 1800, 30), help, helpStyle);
         if (director != null && SelfTestFolder() == null)
         {

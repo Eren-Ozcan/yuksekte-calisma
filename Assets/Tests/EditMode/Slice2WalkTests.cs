@@ -239,6 +239,8 @@ public class Slice2WalkTests
     [Test]
     public void GoingIdle_ClearsTheWalkAndTurn_InTheBlack_AndTheNextStartPlacesTheHeadAgain()
     {
+        // The snap turn (slice 3, W1.3, made the smooth turn the default; the snap stays with smoothTurn false).
+        settings.smoothTurn = false;
         StartRun();
         Face(0f);
         Walk(new Vector2(0.5f, 1f), 0.6f);
@@ -403,6 +405,8 @@ public class Slice2WalkTests
     [Test]
     public void TheRightStick_SnapsThirtyDegreesPerFlick_AboutTheHead_AndOnlyAgainOnceReArmed()
     {
+        // The snap turn (slice 3, W1.3, made the smooth turn the default; the snap stays with smoothTurn false).
+        settings.smoothTurn = false;
         StartRun();
         Face(0f);
         Vector3 at = head.position;
@@ -431,13 +435,20 @@ public class Slice2WalkTests
     public void SmoothTurn_TurnsAt60DegreesPerSecond()
     {
         settings.smoothTurn = true;
+        // Slice 3 (W1.3) made the full rate 90 degrees per second and eases the rate over about 0.1 s; this slice 2
+        // check keeps B1's 60 degrees per second by setting it, and measures the rate once the ease is over (the
+        // slice 3 rate, dead zone and ease are in Slice3UiTests).
+        settings.smoothTurnSpeed = SmoothTurnRate;
         StartRun();
         Face(0f);
         Vector3 at = head.position;
+        Turn(1f, 18);
         float start = HeadYaw();
         Turn(1f, 72);
         // Tolerance: 1.5 degrees (a frame is 0.83 degrees at 60 degrees per second).
         Assert.AreEqual(SmoothTurnRate, Mathf.DeltaAngle(start, HeadYaw()), 1.5f, "B1: smoothTurn turns at 60 degrees per second");
+        // Let go: the eased stop (W1.3, about 0.1 s) is over within 10 frames; from then on nothing turns.
+        Turn(0f, 10);
         float after = HeadYaw();
         Turn(0f, 10);
         Assert.AreEqual(after, HeadYaw(), 0.01f, "and stops with the stick");
@@ -627,10 +638,19 @@ public class Slice2WalkTests
     [Test]
     public void InWalkMode_TheStepOnArrow_PointsAtTheStartOfThePlank_WithinTenDegrees()
     {
-        // A3: "the start of the plank for step_on". The trainee stands on the start spot looking along the plank.
+        // A3: "the start of the plank (the s = 0.3 mark in walk mode) for step_on". The trainee stands on the start
+        // spot. Slice 3 (W1.2) points the arrow at the target in 3D only while the target is within 25 degrees of the
+        // gaze (further off it moves to the edge of the view: that case is in Slice3UiTests), so the trainee looks
+        // down towards the mark, 15 degrees above it. With the arrow under the text, about 0.4 m above the slab, the
+        // mark is measured where A3 puts it (s = 0.3 on the rest line, plank-top height), not at s = 0: from that close
+        // the 0.3 m between them is some 30 degrees, where at slice 2's 1.5 m it was under 10.
         StartRun();
         Face(0f);
         ClockTo(Cue("step_on") + 0.1f);
+        Vector3 mark = new Vector3(0f, plankStart.position.y, StepOnS);
+        Vector3 toMark = mark - head.position;
+        head.rotation = Quaternion.LookRotation(Quaternion.AngleAxis(15f, Vector3.Cross(toMark, Vector3.up).normalized) * toMark);
+        Assert.AreEqual(15f, Vector3.Angle(head.forward, toMark), 0.1f, "test: the head 15 degrees above the mark");
         int frames = 0;
         while (!(timeline.Holding && timeline.HeldFor >= 6.5f))
         {
@@ -639,8 +659,12 @@ public class Slice2WalkTests
         }
         Assert.IsTrue(hint.Shown, "the hint shows");
         Assert.AreEqual("step_on", hint.ShownCue);
-        Vector3 to = plankStart.position - hint.Arrow.position;
-        Assert.Less(Vector3.Angle(hint.Arrow.forward, to), 10f, "the arrow points at the plank's near end at the slab edge (s = 0, d = 0)");
+        Vector3 to = mark - hint.Arrow.position;
+        // near-mode depth tilt clamped (supervisor, 2026-12-16, eye probe): its way on the view plane, at most 30 degrees into the depth.
+        float onPlane = Vector3.Angle(Vector3.ProjectOnPlane(hint.Arrow.forward, head.forward), Vector3.ProjectOnPlane(to, head.forward));
+        Assert.Less(onPlane, 10f, $"the arrow points towards the start of the plank (the s = 0.3 mark, d = 0) on the view plane ({onPlane:0.0} degrees off)");
+        float tilt = Mathf.Asin(Mathf.Clamp(Vector3.Dot(hint.Arrow.forward, head.forward), -1f, 1f)) * Mathf.Rad2Deg;
+        Assert.LessOrEqual(Mathf.Abs(tilt), 31f, $"the arrow tilts {tilt:0.0} degrees into the depth (at most 30)");
     }
 
     // ---- The shipped settings asset against part B's numbers ----
@@ -657,8 +681,9 @@ public class Slice2WalkTests
         Assert.AreEqual(SnapAngle, s.snapTurnAngle, 1e-4f, "B1: snap turn 30 degrees");
         Assert.AreEqual(SnapFlick, s.snapTurnFlick, 1e-4f, "B1: flick past 0.7");
         Assert.AreEqual(SnapRearm, s.snapTurnRearm, 1e-4f, "B1: re-armed below 0.3");
-        Assert.IsFalse(s.smoothTurn, "B1: smoothTurn false");
-        Assert.AreEqual(SmoothTurnRate, s.smoothTurnSpeed, 1e-4f, "B1: 60 degrees/s");
+        // Slice 3 (W1.3) replaced B1's smoothTurn false at 60 degrees/s: smooth turn by default, 90 degrees/s.
+        Assert.IsTrue(s.smoothTurn, "W1.3: smoothTurn true by default");
+        Assert.AreEqual(90f, s.smoothTurnSpeed, 1e-4f, "W1.3: 90 degrees/s at full deflection");
         Assert.AreEqual(ForwardAtStart, s.walkForwardStart, 1e-4f, "B2");
         Assert.AreEqual(ForwardFromStepOn, s.walkForwardStepOn, 1e-4f, "B2");
         Assert.AreEqual(ForwardFromOneMore, s.walkForwardOneMore, 1e-4f, "B2");

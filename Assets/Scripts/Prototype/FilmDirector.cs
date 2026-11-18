@@ -18,16 +18,25 @@ using UnityEngine;
 /// Guided actions (docs/INTERACTION_PLAN.md, build contract slice 1): with settings.interaction VoiceWaits the voice
 /// waits at the end of a line for its action (<see cref="GuidedActions"/> closes gates on the timeline), and the step
 /// onto the plank happens when that action completes, done or assisted, instead of on the `step_on` cue. From
-/// `one_more` on nothing waits, and nothing the trainee does moves the fall. With FixedFilm, or without a
+/// `one_more` on nothing waits, and nothing the trainee does moves the fall (except the early fall, W4 below). With FixedFilm, or without a
 /// GuidedActions, the film is exactly the fixed one described above.
 /// Slice 2 (settings.waitForever, the default): every wait lasts until the action is done, `one_more` included, and
 /// the second glide follows that step; after it nothing waits. Idle under VoiceWaits starts on a trigger, not on
 /// stillness; the trainer can end a wait (<see cref="TrainerEscape"/>).
 /// Slice 2 part B: VoiceWaits is walk mode (<see cref="WalkMode"/>, <see cref="WalkControls"/>): no glides, no
 /// "Yerinde kal" dim, no seated lift; the landing on the plank comes when the head first crosses s = 0 after `step_on`.
+/// Slice 3, W3: the harness (<see cref="HarnessGrab"/>) can be taken in a VoiceWaits run, slips from the hand at
+/// `must_cross` and is back on the pallets at Idle.
+/// Slice 3, W4 (VISION "Early fall"): in a VoiceWaits run before `kick`, a head that really walks off the side of the
+/// plank over the gap (<see cref="InEarlyFallZone"/> for earlyFallDwell) falls at once: the fall rush and instant black,
+/// all of the site's sound stopped, the body hidden, a held harness dropped, the open actions closed without completing
+/// (<see cref="ActionState.Cancelled"/>), the clock frozen (<see cref="CueTimeline.Freeze"/>); after earlyFallBlack and
+/// the optional narrator line (<see cref="FilmAudio.EarlyFallLine"/>) the clock jumps to `black`
+/// (<see cref="CueTimeline.JumpTo"/>) and the film goes on into the bedroom exactly as after the normal fall.
 /// </summary>
 public class FilmDirector : MonoBehaviour
 {
+    /// <summary>Black also covers the early fall's black before the jump to `black` (W4, <see cref="EarlyFell"/>).</summary>
     public enum Phase { Idle, Running, Falling, Black, Bedroom, Ending }
 
     [SerializeField] PrototypeSettings settings;
@@ -56,6 +65,12 @@ public class FilmDirector : MonoBehaviour
     [SerializeField] ControllerHands controllerGloves;
     [Tooltip("The actions the voice waits for (settings.interaction VoiceWaits). Missing: the fixed film.")]
     [SerializeField] GuidedActions actions;
+    [Tooltip("The harness to take and put back (slice 3, W3): allowed in a VoiceWaits run, slips at `must_cross`, back on " +
+             "the pallets at Idle. Missing: nothing to take.")]
+    [SerializeField] HarnessGrab harness;
+    [Tooltip("The film's sound, for the early fall (slice 3, W4): the site stops, the fall rush, the narrator's line in the " +
+             "black. Missing: the early fall is silent and has no line.")]
+    [SerializeField] FilmAudio filmAudio;
 
     public Phase Current { get; private set; } = Phase.Idle;
     public bool Paused { get; private set; }
@@ -69,6 +84,24 @@ public class FilmDirector : MonoBehaviour
     public CueTimeline Timeline => timeline;
     public PrototypeSettings Settings => settings;
     public GuidedActions Actions { get => actions; set => actions = value; }
+    public HarnessGrab Harness { get => harness; set => harness = value; }
+    public FilmAudio Audio { get => filmAudio; set => filmAudio = value; }
+    /// <summary>This run ended on the site in an early fall (W4); false again at the next start or Idle.</summary>
+    public bool EarlyFell { get; private set; }
+    /// <summary>Film time of the early fall, NaN when there was none in this run.</summary>
+    public float EarlyFallTime { get; private set; } = float.NaN;
+    /// <summary>Seconds after the early fall at which its narrator line was asked for (NaN before; also with an empty slot).</summary>
+    public float EarlyFallLineAt { get; private set; } = float.NaN;
+    /// <summary>How long the head has been in the early fall zone without a break, seconds (game time).</summary>
+    public float EarlyFallDwell => earlyFallDwell;
+    /// <summary>
+    /// An early fall can come now (W4): a walk-mode (VoiceWaits) run, Running (not Idle, not paused, not falling, not the
+    /// bedroom), its clock running and not paused or frozen, before `kick`, with a `black` cue to go on from.
+    /// </summary>
+    public bool EarlyFallArmed =>
+        WalkMode && Current == Phase.Running && !Paused && started && timeline.Running && !timeline.Paused && !timeline.Frozen
+        && float.IsNaN(kickTime) && (float.IsNaN(kickCueTime) || timeline.Time < kickCueTime - 1e-4f)
+        && !float.IsNaN(timeline.TimeOf("black"));
     /// <summary>This run waits for the guided actions (VoiceWaits and a GuidedActions to ask); fixed for the whole run.</summary>
     public bool VoiceWaits { get; private set; }
     /// <summary>
@@ -113,6 +146,14 @@ public class FilmDirector : MonoBehaviour
     float swayTime = float.NaN, joltTime = float.NaN, kickCueTime = float.NaN;
     // VoiceWaits: film time at which the foot landed on the plank (the step action completed); NaN before.
     float landedTime = float.NaN;
+    // W4: the head's time in the early fall zone; the early fall's black (its clock, its line, the jump still to come).
+    float earlyFallDwell;
+    // The stick moved the head into the zone (or while it entered): no dwell until the head leaves the zone again.
+    bool earlyFallByStick;
+    Vector3 lastWalk;
+    bool earlyFallPending;
+    float earlyFallClock;
+    float earlyFallLineLength;
 
     void Start()
     {
@@ -154,6 +195,7 @@ public class FilmDirector : MonoBehaviour
         // Stopping the clock drops its gates, so a hold ends here; the actions go back to waiting for their cues.
         timeline.Stop();
         if (actions != null) actions.ResetAll();
+        ResetEarlyFall();
         if (truck != null) truck.ClockHeld = false;
         fader.Set(1f);
         fader.SetDim(false, 0f);
@@ -173,6 +215,8 @@ public class FilmDirector : MonoBehaviour
         if (watch != null) watch.Worn = false;
         if (gloves != null) gloves.Dressed = false;
         if (controllerGloves != null) controllerGloves.Dressed = false;
+        // The harness back on the pallets, out of reach until the next VoiceWaits run (W3).
+        if (harness != null) { harness.Allowed = false; harness.ResetHarness(); }
         if (truck != null) truck.ResetMover();
         if (pedestrian != null) pedestrian.ResetMover();
         if (streetBelow != null) streetBelow.enabled = true;
@@ -210,6 +254,7 @@ public class FilmDirector : MonoBehaviour
         if (gloves != null) gloves.Dressed = true;   // gloves for the dream only
         if (controllerGloves != null) controllerGloves.Dressed = true;
         landedTime = float.NaN;
+        ResetEarlyFall();
         Current = Phase.Running;
         timeline.Play();
         if (VoiceWaits)
@@ -218,9 +263,17 @@ public class FilmDirector : MonoBehaviour
             if (actions.Settings == null) actions.Settings = settings;
             // Walk mode (B4): the steps are positions on the plank, read from the same placement as the film's.
             if (actions.Placement == null) actions.Placement = placement;
+            // The harness to take (W3), unless the actions were given their own.
+            if (actions.Harness == null && harness != null) actions.Harness = harness;
             actions.Completed -= OnActionCompleted;
             actions.Completed += OnActionCompleted;
             actions.Begin(timeline, timeline.Table);
+        }
+        // The harness can be taken in a VoiceWaits run only; the fixed film stays as it was (W3).
+        if (harness != null)
+        {
+            harness.ResetHarness();
+            harness.Allowed = VoiceWaits;
         }
     }
 
@@ -234,6 +287,12 @@ public class FilmDirector : MonoBehaviour
                 break;
             case Phase.Running:
             case Phase.Bedroom:
+                // Walk mode: real walking off the plank's side over the gap falls at once (W4); nothing else runs then.
+                if (WalkMode && Current == Phase.Running)
+                {
+                    UpdateEarlyFall(Time.deltaTime);
+                    if (Current != Phase.Running) break;
+                }
                 // While the voice waits the truck drives on, but still aims for its place in the film.
                 if (truck != null) truck.ClockHeld = timeline.Holding;
                 UpdateBody(timeline.Time);
@@ -258,6 +317,9 @@ public class FilmDirector : MonoBehaviour
             case Phase.Falling:
                 fallClock += Time.deltaTime;
                 UpdateFall(fallClock);
+                break;
+            case Phase.Black:
+                if (earlyFallPending) UpdateEarlyFallBlack(Time.deltaTime);
                 break;
             case Phase.Ending:
                 if (sounds != null) sounds.Tick(timeline.Time);
@@ -444,9 +506,12 @@ public class FilmDirector : MonoBehaviour
                 if (palm != null) palm.CloseWindow();
                 break;
             case "harness":
+                // A global flash (_LightningFlash in the site shader): it lights the harness wherever it is (W3).
                 Lightning(false);
                 break;
             case "must_cross":
+                // A harness still in the hand slips from it and falls (W3).
+                if (harness != null) harness.Slip();
                 timeline.Schedule(s.seagullDelay, () => { if (seagull != null) seagull.TakeOff(); });
                 break;
             case "dirty":
@@ -748,6 +813,122 @@ public class FilmDirector : MonoBehaviour
         UpdateFall(0f);
     }
 
+    // ---- Early fall (build contract slice 3, W4) ----
+
+    /// <summary>
+    /// The early fall's sideways threshold at s, metres from the plank's rest line (W4). earlyFallSide (0.45) where the
+    /// stick's sideways reach is the plank's (walkSidePlank, 0.35): 0.10 m past the side wall. Where the stick reaches
+    /// further, the slab part's corner over the gap (WalkLimits: |d| up to walkSideSlab while s &lt;= walkNarrowFrom), that
+    /// reach plus the same margin, over s up to walkNarrowFrom plus the margin. The stick never takes the head past its
+    /// reach (WalkLimits.ClampMove), so it can never bring the fall, and neither can a real lean of up to the margin from
+    /// wherever it brought the head. Public for tests.
+    /// </summary>
+    public static float EarlyFallSideAt(PrototypeSettings s, float headS)
+    {
+        float margin = Mathf.Max(0f, s.earlyFallSide - s.walkSidePlank);
+        float reach = headS <= s.walkNarrowFrom + margin ? Mathf.Max(s.walkSideSlab, s.walkSidePlank) : s.walkSidePlank;
+        return Mathf.Max(s.earlyFallSide, reach + margin);
+    }
+
+    /// <summary>
+    /// The head at (s, d) is off the side over the gap (W4): earlyFallFromS &lt; s &lt; gapWidth and |d| past
+    /// <see cref="EarlyFallSideAt"/>. Forward and backward never count. Public for tests.
+    /// </summary>
+    public static bool InEarlyFallZone(PrototypeSettings s, float headS, float headD) =>
+        headS > s.earlyFallFromS && headS < s.gapWidth && Mathf.Abs(headD) > EarlyFallSideAt(s, headS);
+
+    void ResetEarlyFall()
+    {
+        EarlyFell = false;
+        EarlyFallTime = float.NaN;
+        EarlyFallLineAt = float.NaN;
+        earlyFallDwell = 0f;
+        earlyFallByStick = false;
+        lastWalk = placement != null ? placement.Walk : Vector3.zero;
+        earlyFallPending = false;
+        earlyFallClock = 0f;
+        earlyFallLineLength = 0f;
+    }
+
+    /// <summary>
+    /// The dwell: the head in the zone without a break for earlyFallDwell, while armed, makes the early fall. A head the
+    /// stick moved into the zone (the stick's walk changed since the last frame when it entered) counts nothing until it
+    /// has left the zone again: WalkLimits.ClampMove lets the stick slide along s at the slab's 0.75 m once the head is a
+    /// hair past the narrowing (s > walkNarrowFrom, a centimetre of lean or float noise), and past s = 0.25 that is in the
+    /// zone. Only real walking brings the fall.
+    /// </summary>
+    void UpdateEarlyFall(float dt)
+    {
+        Vector3 walkNow = placement.Walk;
+        bool stickMoved = (walkNow - lastWalk).sqrMagnitude > 1e-12f;
+        lastWalk = walkNow;
+        if (!EarlyFallArmed || !InEarlyFallZone(settings, placement.HeadS, placement.HeadD))
+        {
+            earlyFallDwell = 0f;
+            earlyFallByStick = false;
+            return;
+        }
+        if (earlyFallDwell <= 0f && stickMoved) earlyFallByStick = true;
+        if (earlyFallByStick)
+        {
+            earlyFallDwell = 0f;
+            return;
+        }
+        earlyFallDwell += dt;
+        if (earlyFallDwell >= settings.earlyFallDwell - 1e-4f) EarlyFall();
+    }
+
+    /// <summary>
+    /// The early fall (W4): instant black with the fall rush, as variant B. The clock freezes here, so no cue, line or
+    /// scheduled event of the site comes any more (truck, gull, gusts, grit, creaks: all dropped); the open actions close
+    /// without completing and the hint goes; a held harness drops; the black's own resets run now (rain, effects,
+    /// heartbeat, the dream's watch and gloves); the body is hidden as at the kick.
+    /// </summary>
+    void EarlyFall()
+    {
+        EarlyFell = true;
+        earlyFallPending = true;
+        EarlyFallTime = timeline.Time;
+        earlyFallDwell = 0f;
+        earlyFallClock = 0f;
+        EarlyFallLineAt = float.NaN;
+        earlyFallLineLength = 0f;
+        timeline.Freeze();
+        if (actions != null) actions.CancelOpen();
+        if (harness != null)
+        {
+            harness.Slip();
+            harness.Allowed = false;
+        }
+        // A palm window left open would rain on the palm in the bedroom (its `factory` close is skipped).
+        if (palm != null) palm.CloseWindow();
+        ClearDim();
+        EnterBlack();
+        // The body goes with the fall, as at the kick (the arms with it); shown again, unseen, before the jump.
+        if (feet != null) feet.Hidden = true;
+        if (sounds != null) sounds.StopAll(timeline.Time);
+        if (filmAudio != null) filmAudio.EarlyFall(timeline.TimeOf("black"));
+    }
+
+    /// <summary>
+    /// The early fall's black: earlyFallBlack, then the narrator's line if there is one (no wait without), then the jump
+    /// to `black`. The `black` cue's EnterBlack finds the phase already Black; from there the run is the normal one.
+    /// </summary>
+    void UpdateEarlyFallBlack(float dt)
+    {
+        earlyFallClock += dt;
+        if (earlyFallClock < settings.earlyFallBlack - 1e-4f) return;
+        if (float.IsNaN(EarlyFallLineAt))
+        {
+            EarlyFallLineAt = earlyFallClock;
+            earlyFallLineLength = filmAudio != null ? filmAudio.PlayEarlyFallLine() : 0f;
+        }
+        if (earlyFallClock < EarlyFallLineAt + earlyFallLineLength - 1e-4f) return;
+        earlyFallPending = false;
+        if (feet != null) feet.Hidden = false;   // unseen, in the black
+        if (!timeline.JumpTo("black")) GoIdle();
+    }
+
     /// <summary>Bedroom placement (12.7): head on the sitting-up spot, mattress top 0.75 m below the current head height.</summary>
     void PlaceInBedroom()
     {
@@ -788,6 +969,8 @@ public class FilmDirector : MonoBehaviour
         PauseReasons |= reason;
         if (first)
         {
+            // A pause breaks the early fall's dwell (W4): it counts only in the running film.
+            earlyFallDwell = 0f;
             // Nobody is looking: a glide jumps to its end, and after the kick the run goes to black at once and waits
             // there, so on resume it continues into the bedroom (11.7).
             if (Current == Phase.Falling) EnterBlack();

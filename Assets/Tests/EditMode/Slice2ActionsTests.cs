@@ -475,16 +475,46 @@ public class Slice2ActionsTests
     [TestCaseSource(nameof(WithAPosition))]
     public void TheArrow_PointsAtTheActionsTarget_WithinTenDegrees(string cue)
     {
+        // Slice 3 (W1.2) points the arrow at the target in 3D only while the target is within 25 degrees of the gaze;
+        // further off it moves to the edge of the view and points along the target's direction on the view plane (that
+        // case is in Slice3UiTests). So the head turns to 22 degrees off the target first: outside the 20 degree look of
+        // `factory` and `must_cross`, and turned only 0.2 s before the hint shows and measured 0.2 s after, so `plank`
+        // (its look is 25 degrees, held 0.5 s) is not done by the look either. The arrow is placed exactly the frame
+        // the hint shows. Keep the look (0.2 s before the hint + 0.2 s after = 0.4 s) under the 0.5 s gaze hold: a
+        // longer run here completes `plank` and hides the hint before it is measured.
         StartRun();
         RunToHoldOf(cue);
         PrepareForHint(cue);
-        RunFor(HintDelay + 0.5f);
+        RunFor(HintDelay - 0.2f);
+        Assert.IsFalse(hint.Shown, $"`{cue}`: test: the hint is not up yet");
+        Vector3 toTarget = TargetFor(cue) - head.position;
+        Vector3 across = Vector3.Cross(toTarget, Vector3.up);
+        if (across.sqrMagnitude < 1e-6f) across = Vector3.right;
+        head.rotation = Quaternion.LookRotation(Quaternion.AngleAxis(22f, across.normalized) * toTarget);
+        Assert.AreEqual(22f, Vector3.Angle(head.forward, toTarget), 0.1f, "test: the head 22 degrees off the target");
+        RunFor(0.4f);
+        Assert.AreEqual(ActionState.Open, Get(cue).State, $"`{cue}`: test: the look did not do the action");
         Assert.IsTrue(hint.Shown, $"`{cue}`: the hint shows");
         Assert.IsNotNull(hint.Arrow, "the hint has an arrow");
         Assert.IsTrue(hint.Arrow.gameObject.activeInHierarchy, "the arrow shows with the text");
+        Vector3 toFromEye = TargetFor(cue) - head.position;
+        if (toFromEye.magnitude < 1.5f)
+        {
+            // Changed in slice 3, W2 (supervisor decision C, 2026-12-16): a target nearer to the eye than the hint panel
+            // (1.5 m; here `palm` and `watch`) lies behind the arrow, so pointing at it in 3D meant pointing back at the
+            // viewer. The arrow now takes the off-view rule's direction: within 20 degrees of the target's way on the
+            // view plane, and no part of it towards the eye. Far targets: the check below (build note D).
+            float onPlane = Vector3.Angle(Vector3.ProjectOnPlane(hint.Arrow.forward, head.forward), Vector3.ProjectOnPlane(toFromEye, head.forward));
+            Assert.Less(onPlane, 20f, $"`{cue}`: near target: on the view plane the arrow is {onPlane:0.0} degrees off the target's way");
+            Assert.LessOrEqual(Vector3.Dot(hint.Arrow.forward, head.position - hint.Arrow.position), 0f, $"`{cue}`: near target: the arrow does not point towards the eye");
+            return;
+        }
         Vector3 to = TargetFor(cue) - hint.Arrow.position;
-        float angle = Vector3.Angle(hint.Arrow.forward, to);
-        Assert.Less(angle, ArrowAngle, $"`{cue}`: the angle between the arrow and the direction to its target");
+        // near-mode depth tilt clamped (supervisor, 2026-12-16, eye probe): its way on the view plane, at most 30 degrees into the depth.
+        float angle = Vector3.Angle(Vector3.ProjectOnPlane(hint.Arrow.forward, head.forward), Vector3.ProjectOnPlane(to, head.forward));
+        Assert.Less(angle, ArrowAngle, $"`{cue}`: on the view plane, the angle between the arrow and the direction to its target");
+        float tilt = Mathf.Asin(Mathf.Clamp(Vector3.Dot(hint.Arrow.forward, head.forward), -1f, 1f)) * Mathf.Rad2Deg;
+        Assert.LessOrEqual(Mathf.Abs(tilt), 31f, $"`{cue}`: the arrow tilts {tilt:0.0} degrees into the depth (at most 30)");
     }
 
     [TestCase(true)]

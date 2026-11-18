@@ -16,6 +16,13 @@ using UnityEngine;
 /// its frame could not be resolved without a headset. The pose here is therefore assumed, the same grip frame the
 /// earlier code used (PalmRain, Wristwatch): +z out of the fist (fingers forward), +y up (thumb side up), the right
 /// palm facing -x and the left palm +x; the wrist behind the grip. [test] on the headset.
+///
+/// Slice 3 (W2.2): the gloves are the Blender models (Tools/Blender/gloves.py, Assets/Models/Hands/Glove_Left|Right.fbx)
+/// under the glove roots, built in that same hand frame. Two empties of theirs are read here as constants (a mesh pose
+/// does not need the empties at run time): <see cref="SleeveEndBack"/> (where the jacket sleeve's hem sits, the arm's
+/// end, <see cref="ArmRig"/>) and <see cref="WatchMountPosition"/> / <see cref="WatchMountEuler"/> (the watch on the
+/// left glove, <see cref="Wristwatch"/>). Both poses are computed from the same hand frame as the glove, never read from
+/// the glove's transform, so they cannot lag a frame behind it whatever order the scripts run in.
 /// </summary>
 public class ControllerHands : MonoBehaviour
 {
@@ -47,6 +54,25 @@ public class ControllerHands : MonoBehaviour
     public bool Dressed { get; set; }
 
     /// <summary>
+    /// The glove's SleeveEnd empty (gloves.py, both gloves): 0.078 m back from the wrist joint along the glove (-z), on its
+    /// axis. The arm reaches this point, so the sleeve's hem covers the glove's cuff (supervisor decision A, 2026-12-16).
+    /// The same point back along a tracked hand's forearm.
+    /// </summary>
+    public const float SleeveEndBack = 0.078f;
+    /// <summary>
+    /// The left glove's WatchMount empty in the glove frame (gloves.py): 0.035 m back from the wrist, 0.022 m out of the
+    /// back of the hand, turned so the watch model's +x runs to the fingers, +y out of the face, +z to the little finger
+    /// (the pose <see cref="Wristwatch.PoseOnWrist"/> gives a tracked hand).
+    /// </summary>
+    public static readonly Vector3 WatchMountPosition = new Vector3(0f, 0.022f, -0.035f);
+    public static readonly Vector3 WatchMountEuler = new Vector3(0f, -90f, 0f);
+
+    /// <summary>
+    /// Test and preview hook: when set, replaces the tracked hand on a side (argument: true for the right hand).
+    /// </summary>
+    public System.Func<bool, (bool tracked, HandFrame frame)> TrackedOverride { get; set; }
+
+    /// <summary>
     /// Test and preview hook: when set, replaces "this controller is tracked and no hand is tracked on this side"
     /// (argument: true for the right hand).
     /// </summary>
@@ -58,7 +84,10 @@ public class ControllerHands : MonoBehaviour
         Apply(false, rightGlove, default);
     }
 
-    void LateUpdate()
+    void LateUpdate() => Refresh();
+
+    /// <summary>Poses and shows or hides the gloves for this frame. Public for tests and the editor snapshots.</summary>
+    public void Refresh()
     {
         bool left = TryGetFrame(false, out HandFrame leftFrame);
         bool right = TryGetFrame(true, out HandFrame rightFrame);
@@ -91,11 +120,48 @@ public class ControllerHands : MonoBehaviour
         return true;
     }
 
+    /// <summary>The tracked hand on this side (the headset's hand tracking), its frame; false when it is not tracked.</summary>
+    public bool TryGetTrackedFrame(bool right, out HandFrame frame)
+    {
+        if (TrackedOverride != null)
+        {
+            bool tracked;
+            (tracked, frame) = TrackedOverride(right);
+            return tracked;
+        }
+        return HandFrame.TryRead(right ? rightHand : leftHand, right ? rightSkeleton : leftSkeleton, right, out frame);
+    }
+
+    /// <summary>
+    /// Where the arm on this side ends during the dream (slice 3, W2.3): the glove's SleeveEnd on a held controller, or
+    /// the same point on a tracked hand (a tracked hand wins). False outside the dream and when no hand is there: then
+    /// the arm hides with the glove.
+    /// </summary>
+    public bool TryGetSleeveEnd(bool right, out Vector3 point)
+    {
+        point = default;
+        if (!Dressed) return false;
+        if (!TryGetTrackedFrame(right, out HandFrame frame) && !TryGetFrame(right, out frame)) return false;
+        point = frame.Wrist - frame.Forward * SleeveEndBack;
+        return true;
+    }
+
+    /// <summary>
+    /// The left glove's WatchMount on the held left controller this frame (slice 3, W2.2): the glove's pose from the hand
+    /// frame times the mount's pose in the glove. False when the left controller is not the hand.
+    /// </summary>
+    public bool TryGetWatchMount(out Pose pose)
+    {
+        pose = default;
+        if (!TryGetFrame(false, out HandFrame frame)) return false;
+        Quaternion glove = GloveRotation(frame);
+        pose = new Pose(frame.Wrist + glove * WatchMountPosition, glove * Quaternion.Euler(WatchMountEuler));
+        return true;
+    }
+
     bool ControllerHeld(bool right)
     {
-        var hand = right ? rightHand : leftHand;
-        var skeleton = right ? rightSkeleton : leftSkeleton;
-        if (HandFrame.TryRead(hand, skeleton, right, out _)) return false;
+        if (TryGetTrackedFrame(right, out _)) return false;
         var controller = right ? OVRInput.Controller.RTouch : OVRInput.Controller.LTouch;
         return (OVRInput.GetConnectedControllers() & controller) != 0
                && OVRInput.GetControllerPositionTracked(controller)

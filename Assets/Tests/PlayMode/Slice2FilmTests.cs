@@ -265,6 +265,9 @@ public class Slice2FilmTests
     [UnityTest]
     public IEnumerator AWholeVoiceWaitsRun_MovesTheRigOnlyByWalkTurnDropAndSlip_WaitsForEveryAction_LandsAtSZero_FallsAtKick()
     {
+        // The flicks in the `dirty` line are slice 2's snap turn (slice 3, W1.3, made the smooth turn the default; the
+        // snap stays with smoothTurn false).
+        settings.smoothTurn = false;
         // Started as a trigger would start it (TrainerControls is checked above).
         trainer.Tick(Dt, false, false, false, true, false);
         Assert.AreEqual(FilmDirector.Phase.Running, director.Current, "the run started");

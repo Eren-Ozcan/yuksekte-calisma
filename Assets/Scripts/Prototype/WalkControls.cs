@@ -29,6 +29,13 @@ public enum WallId
 public struct WalkLimits
 {
     public float forward, backward, sideSlab, sidePlank, narrowFrom;
+    /// <summary>
+    /// How far along the plank its side walls stand (display only, slice 3 W4): to the far end of the gap whatever the
+    /// forward limit, so a trainee who walked past the front wall onto the plank (before `step_on`, say) still gets the
+    /// side walls as the warning before the early fall. Never limits anything: <see cref="Inside"/> and the stick's
+    /// clamp use the forward limit. 0 or less: the forward limit.
+    /// </summary>
+    public float plankSidesTo;
 
     /// <summary>The sideways limit at this s.</summary>
     public float SideAt(float s) => s > narrowFrom ? sidePlank : sideSlab;
@@ -49,6 +56,7 @@ public struct WalkLimits
             sideSlab = settings.walkSideSlab,
             sidePlank = settings.walkSidePlank,
             narrowFrom = settings.walkNarrowFrom,
+            plankSidesTo = settings.gapWidth,
         };
     }
 
@@ -107,9 +115,10 @@ public struct WalkLimits
             case WallId.PlankRight:
             {
                 float start = Mathf.Max(back, n);
-                if (f <= start) return false;
+                float to = Mathf.Max(f, plankSidesTo);
+                if (to <= start) return false;
                 float side = id == WallId.PlankLeft ? -wp : wp;
-                a = new Vector2(start, side); b = new Vector2(f, side); inward = new Vector2(0f, id == WallId.PlankLeft ? 1f : -1f);
+                a = new Vector2(start, side); b = new Vector2(to, side); inward = new Vector2(0f, id == WallId.PlankLeft ? 1f : -1f);
                 return true;
             }
             case WallId.StepLeft:
@@ -125,7 +134,8 @@ public struct WalkLimits
     }
 
     public bool Equals(WalkLimits o) =>
-        forward == o.forward && backward == o.backward && sideSlab == o.sideSlab && sidePlank == o.sidePlank && narrowFrom == o.narrowFrom;
+        forward == o.forward && backward == o.backward && sideSlab == o.sideSlab && sidePlank == o.sidePlank && narrowFrom == o.narrowFrom
+        && plankSidesTo == o.plankSidesTo;
 }
 
 /// <summary>
@@ -134,11 +144,16 @@ public struct WalkLimits
 /// - left stick: walks the head along its own level forward and right, up to 0.6 m/s on the slab and 0.35 m/s once
 ///   s > 0, dead zone 0.2, reaching speed and stopping within <c>walkEase</c> (0.15 s); the comfort vignette narrows
 ///   while it moves the trainee;
-/// - right stick: snap turn of 30 degrees on a flick past 0.7, again only after the stick came back under 0.3; with
-///   <c>smoothTurn</c> 60 degrees per second. The rig turns about the head (<see cref="RigPlacement.TurnAboutHead"/>).
+/// - right stick (build contract slice 3, W1.3; user decision 2026-12-16): by default a smooth, continuous turn like
+///   moving a mouse: no turn inside <c>turnDeadZone</c> (0.15), then a rate rising with the deflection (a curve close to
+///   linear, <c>turnCurve</c>) up to <c>smoothTurnSpeed</c> (90 degrees per second) at full deflection, the rate itself
+///   eased over <c>turnEase</c> (0.1 s) so the start and stop do not jerk; the comfort vignette narrows in proportion to
+///   the rate. With <c>smoothTurn</c> false, slice 2's snap turn: 30 degrees on a flick past 0.7, again only after the
+///   stick came back under 0.3. Either way the rig turns about the head (<see cref="RigPlacement.TurnAboutHead"/>).
 /// The stick never takes the head past an active limit (<see cref="WalkLimits"/>); real walking can, and then only the
 /// wall there shows: a light, semi-transparent wall from the slab up to 2.5 m at each active limit, invisible beyond
-/// wallShowDistance (0.25 m), about 50 % at the wall and 80 % past it. No dim, no text, nothing else happens.
+/// wallShowDistance (0.25 m), about 50 % at the wall and 80 % past it. No dim, no text, nothing else happens here; the early fall
+/// (slice 3, W4: really off the plank's side over the gap) is decided by FilmDirector.
 ///
 /// Active only while the run is Running under walk mode and not paused (a hold of the voice included); from the kick
 /// on, in the bedroom and in Idle the sticks do nothing and the walls are hidden. The offsets themselves live in
@@ -153,6 +168,8 @@ public class WalkControls : MonoBehaviour
     [SerializeField] PrototypeSettings settings;
     [SerializeField] FilmDirector director;
     [SerializeField] RigPlacement placement;
+    [Tooltip("Optional: narrowed in proportion to the smooth turn's rate. When empty, the scene's ComfortVignette is looked up once.")]
+    [SerializeField] ComfortVignette vignette;
 
     [Header("Walls (made at first use when missing)")]
     [Tooltip("One renderer per WallId, in its order.")]
@@ -167,6 +184,8 @@ public class WalkControls : MonoBehaviour
     const int WallCount = 8;
 
     Vector3 velocity;
+    float turnRate;
+    bool vignetteLookedUp;
     bool snapArmed = true;
     bool stickMoving;
     bool backLatched;
@@ -185,6 +204,20 @@ public class WalkControls : MonoBehaviour
     }
     public FilmDirector Director { get => director; set => director = value; }
     public RigPlacement Placement { get => placement; set => placement = value; }
+    /// <summary>The vignette the smooth turn narrows; set in tests, else the serialized one or the scene's.</summary>
+    public ComfortVignette Vignette
+    {
+        get
+        {
+            if (vignette == null && !vignetteLookedUp)
+            {
+                vignetteLookedUp = true;
+                vignette = FindFirstObjectByType<ComfortVignette>();
+            }
+            return vignette;
+        }
+        set { vignette = value; vignetteLookedUp = true; }
+    }
 
     /// <summary>Test and desktop hooks: when set, they replace the left (walk) and right (turn) thumbsticks.</summary>
     public Func<Vector2> MoveOverride { get; set; }
@@ -202,8 +235,13 @@ public class WalkControls : MonoBehaviour
 
     /// <summary>The stick walk's current velocity, world m/s (horizontal).</summary>
     public Vector3 Velocity => velocity;
-    /// <summary>The stick is moving the trainee (walking or turning smoothly): the comfort vignette is narrowed.</summary>
-    public bool StickMoving => stickMoving;
+    /// <summary>
+    /// The stick is moving the trainee (walking or turning smoothly). Walking narrows the comfort vignette fully (through
+    /// <see cref="RigPlacement.SetStickMoving"/>), the smooth turn in proportion to <see cref="TurnRate"/>.
+    /// </summary>
+    public bool StickMoving => stickMoving || turnRate != 0f;
+    /// <summary>The smooth turn's current rate, degrees per second (positive turns right; 0 with the snap turn).</summary>
+    public float TurnRate => turnRate;
     /// <summary>The right stick has come back under the re-arm threshold since the last snap turn.</summary>
     public bool SnapArmed => snapArmed;
 
@@ -239,14 +277,16 @@ public class WalkControls : MonoBehaviour
         if (!Active)
         {
             velocity = Vector3.zero;
+            SetTurnRate(0f, cfg);
             SetStickMoving(false);
             HideWalls();
             return;
         }
         UpdateBackLatch(cfg);
-        bool turning = Turning(cfg, dt, turn.x);
+        Turning(cfg, dt, turn.x);
         bool walking = Walking(cfg, dt, move);
-        SetStickMoving(turning || walking);
+        // The walk narrows the vignette fully; the turn narrows it in proportion to its rate (SetTurnRate, in Turning).
+        SetStickMoving(walking);
         UpdateWalls(cfg);
     }
 
@@ -271,28 +311,48 @@ public class WalkControls : MonoBehaviour
         if (done && placement.HeadS >= cfg.walkBackwardAfterOneMore - 1e-4f) backLatched = true;
     }
 
-    float StickAmount(PrototypeSettings cfg, float magnitude)
+    float StickAmount(PrototypeSettings cfg, float magnitude) => StickAmount(cfg.stickDeadZone, magnitude);
+
+    /// <summary>A stick's deflection past a dead zone, 0 inside it to 1 at full deflection.</summary>
+    static float StickAmount(float deadZone, float magnitude)
     {
-        float dead = Mathf.Clamp(cfg.stickDeadZone, 0f, 0.95f);
+        float dead = Mathf.Clamp(deadZone, 0f, 0.95f);
         if (magnitude <= dead) return 0f;
         return Mathf.Clamp01((magnitude - dead) / (1f - dead));
     }
 
-    bool Turning(PrototypeSettings cfg, float dt, float x)
+    /// <summary>
+    /// The smooth turn's rate the right stick asks for at this deflection (W1.3), degrees per second, before the ease:
+    /// 0 inside turnDeadZone, then smoothTurnSpeed * amount^turnCurve. Public for tests.
+    /// </summary>
+    public static float SmoothTurnRateFor(PrototypeSettings cfg, float deflection)
+    {
+        float amount = StickAmount(cfg.turnDeadZone, Mathf.Min(1f, Mathf.Abs(deflection)));
+        if (amount <= 0f) return 0f;
+        return Mathf.Sign(deflection) * cfg.smoothTurnSpeed * Mathf.Pow(amount, Mathf.Max(0.1f, cfg.turnCurve));
+    }
+
+    void Turning(PrototypeSettings cfg, float dt, float x)
     {
         if (cfg.smoothTurn)
         {
-            float amount = StickAmount(cfg, Mathf.Abs(x));
-            if (amount <= 0f || dt <= 0f) return false;
-            placement.TurnAboutHead(Mathf.Sign(x) * amount * cfg.smoothTurnSpeed * dt);
-            return true;
+            if (dt <= 0f) return;
+            // The rate eases to what the stick asks for over turnEase (from rest to full rate), the way the walk eases
+            // its speed: a turn that starts or stops at once is the jerk the comfort rules forbid (DESIGN 12.4).
+            float target = SmoothTurnRateFor(cfg, x);
+            float accel = Mathf.Max(1f, cfg.smoothTurnSpeed) / Mathf.Max(0.01f, cfg.turnEase);
+            float rate = Mathf.MoveTowards(turnRate, target, accel * dt);
+            if (Mathf.Abs(rate) < 1e-3f) rate = 0f;
+            SetTurnRate(rate, cfg);
+            if (rate != 0f) placement.TurnAboutHead(rate * dt);
+            return;
         }
+        SetTurnRate(0f, cfg);
         if (snapArmed && Mathf.Abs(x) >= cfg.snapTurnFlick)
         {
             snapArmed = false;
             placement.TurnAboutHead(Mathf.Sign(x) * cfg.snapTurnAngle);
         }
-        return false;
     }
 
     bool Walking(PrototypeSettings cfg, float dt, Vector2 move)
@@ -330,6 +390,18 @@ public class WalkControls : MonoBehaviour
     {
         v.y = 0f;
         return v.sqrMagnitude > 1e-8f ? v.normalized : Vector3.forward;
+    }
+
+    /// <summary>The smooth turn's rate, passed to the vignette as a part of the full rate (W1.3: narrower the faster).</summary>
+    void SetTurnRate(float rate, PrototypeSettings cfg)
+    {
+        bool changed = rate != turnRate;
+        turnRate = rate;
+        if (!changed && rate == 0f) return;
+        var v = Vignette;
+        if (v == null) return;
+        float full = cfg != null ? Mathf.Max(1f, cfg.smoothTurnSpeed) : 90f;
+        v.SetTurnAmount(Mathf.Abs(rate) / full);
     }
 
     void SetStickMoving(bool value)

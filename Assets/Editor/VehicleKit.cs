@@ -232,6 +232,39 @@ public static class HarnessKit
 }
 
 /// <summary>
+/// The trainee's work gloves and worn wristwatch from Tools/Blender/gloves.py (build contract slice 3, W2.1/W2.2):
+/// Glove_Left / Glove_Right (origin at the wrist joint, +z to the fingers, +y out of the back of the hand; empties
+/// SleeveEnd on both and WatchMount on the left, kept by <see cref="Instantiate"/>) on their own palette
+/// (GlovesPalette.png, 8 px cells, alpha = smoothness: wet dirty grey), and Wristwatch_Worn (the bedside watch's case and
+/// face on a closed strap; its Face child) on the scene props' palette, as the bedside watch. Same palette scheme as the
+/// vehicles: no mipmaps, no compression. Moving pieces, lit by probes (no lightmap UVs). The jacket sleeves and the torso
+/// are body parts like the boots (Assets/Models/Boots, loaded by the scene builder).
+/// </summary>
+public static class GlovesKit
+{
+    public const string Folder = "Assets/Models/Hands";
+    const string PalettePath = Folder + "/GlovesPalette.png";
+    static readonly PaletteModels models = new PaletteModels(Folder, PalettePath, "Assets/Materials/Site/GlovesPalette.mat", "GlovesPalette", 0.2f);
+
+    public static bool Available => SiteLook.Textured && File.Exists(PalettePath)
+                                    && File.Exists(Folder + "/Glove_Left.fbx") && File.Exists(Folder + "/Glove_Right.fbx");
+    public static bool WatchAvailable => ScenePropKit.Available && File.Exists(Folder + "/Wristwatch_Worn.fbx");
+    public static void Begin() => models.Begin();
+    public static Material Material() => models.Material();
+    /// <summary>A copy of a glove with its empties, on the gloves' palette.</summary>
+    public static GameObject Instantiate(string name, Transform parent) => models.Instantiate(name, parent);
+
+    /// <summary>The worn wristwatch with its Face child, every renderer on the scene props' palette (as the bedside watch).</summary>
+    public static GameObject InstantiateWatch(Transform parent)
+    {
+        var go = models.Instantiate("Wristwatch_Worn", parent);
+        var palette = ScenePropKit.Material();
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = palette;
+        return go;
+    }
+}
+
+/// <summary>
 /// The bedroom kit from Tools/Blender/bedroom_kit.py (DESIGN 6.4, 14: wake): bed, nightstand, wardrobe, interior door
 /// and its frame, window frame with a "Glass" child, curtains (vertex colour "Wind" in red), rug, slippers, framed
 /// picture, ceiling lamp. Same palette scheme as the vehicles. The pieces are static and lightmapped (the morning beam

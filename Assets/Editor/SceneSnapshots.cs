@@ -230,6 +230,100 @@ public static class SceneSnapshots
             t.SetPositionAndRotation(savedPosition, savedRotation);
             if (model != null) model.gameObject.SetActive(wasShown);
         }
+        BodyViews();
+    }
+
+    /// <summary>
+    /// The trainee's own body from the eye (slice 3, W2): the gloves on the held controllers, the jacket sleeves from the
+    /// shoulders, the torso and the boots on the plank at s = 0.5, the head pitched 45, 70 and 88 degrees down about its neck,
+    /// the controllers held forward and low (as in Tools/Blender/gloves.py's previews); and a glance at the watch on the
+    /// raised left glove. Staged with ControllerHands.ControllerOverride, the body posed by FeetStandIn.Follow (no
+    /// LateUpdate in the editor); everything is put back afterwards.
+    /// </summary>
+    static void BodyViews()
+    {
+        if (Only != null && System.Array.FindIndex(Only, o => "22_eye_".StartsWith(o) || o.StartsWith("22_")) < 0) return;
+        var feet = Object.FindFirstObjectByType<FeetStandIn>(FindObjectsInactive.Include);
+        var hands = Object.FindFirstObjectByType<ControllerHands>(FindObjectsInactive.Include);
+        var watch = Object.FindFirstObjectByType<Wristwatch>(FindObjectsInactive.Include);
+        if (feet == null || hands == null || watch == null || hands.LeftAnchor == null || hands.RightAnchor == null)
+        {
+            Debug.LogWarning("[Snapshots] No body, gloves or watch: no 22_eye views.");
+            return;
+        }
+        var head = new SerializedObject(feet).FindProperty("head").objectReferenceValue as Transform;
+        if (head == null) { Debug.LogWarning("[Snapshots] FeetStandIn has no head."); return; }
+
+        // What is put back afterwards.
+        var saved = new System.Collections.Generic.List<(Transform t, Vector3 p, Quaternion r, Vector3 s, bool on)>();
+        void Keep(Transform root)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                saved.Add((t, t.localPosition, t.localRotation, t.localScale, t.gameObject.activeSelf));
+        }
+        Keep(feet.transform);
+        Keep(hands.transform);
+        Keep(watch.transform);
+        foreach (var t in new[] { head, hands.LeftAnchor, hands.RightAnchor }) saved.Add((t, t.localPosition, t.localRotation, t.localScale, t.gameObject.activeSelf));
+        try
+        {
+            hands.ControllerOverride = _ => true;
+            hands.Dressed = true;
+            watch.Worn = true;
+            var model = watch.transform.Find("Model");
+            Vector3 level = new Vector3(0f, EyeHeight, 0.5f);
+            Vector3 neck = level - new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+            void Stage(float pitch, Pose leftWrist, Pose rightWrist)
+            {
+                var q = Quaternion.Euler(pitch, 0f, 0f);
+                head.SetPositionAndRotation(neck + q * new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward), q);
+                foreach (var (anchor, wrist, right) in new[] { (hands.LeftAnchor, leftWrist, false), (hands.RightAnchor, rightWrist, true) })
+                {
+                    Vector3 offset = new Vector3(hands.WristOffset.x * (right ? 1f : -1f), hands.WristOffset.y, hands.WristOffset.z);
+                    anchor.SetPositionAndRotation(wrist.position - wrist.rotation * offset, wrist.rotation);
+                }
+                hands.Refresh();
+                for (int i = 0; i < 20; i++) feet.Follow(1f / 72f);
+                if (model != null) model.gameObject.SetActive(watch.Place());
+                watch.UpdateFace(head.position);
+            }
+            // Held forward and low: fingers ahead and 25 degrees down, turned 10 degrees in, rolled 20 degrees palm down.
+            var rightLow = new Pose(level + new Vector3(0.20f, -0.45f, 0.35f), Quaternion.Euler(25f, -10f, 20f));
+            var leftLow = new Pose(level + new Vector3(-0.20f, -0.45f, 0.35f), Quaternion.Euler(25f, 10f, -20f));
+            foreach (float pitch in new[] { 45f, 70f, 88f })
+            {
+                Stage(pitch, leftLow, rightLow);
+                Shoot($"22_eye_body_pitch{pitch:0}", head.position, head.rotation);
+                Debug.Log($"[Snapshots] 22_eye_body_pitch{pitch:0}: shoulders {feet.ShoulderPoint(false)} {feet.ShoulderPoint(true)}, " +
+                          $"sleeve ends {feet.GetComponent<ArmRig>()?.End(false)} {feet.GetComponent<ArmRig>()?.End(true)}");
+            }
+            // The watch glance: the left forearm raised across the body, the back of the wrist turned to the eyes.
+            Vector3 wristAt = level + new Vector3(-0.10f, -0.33f, 0.30f);
+            Vector3 fingers = new Vector3(0.85f, 0.15f, 0.25f).normalized;
+            Vector3 eyeThen = level + new Vector3(0f, -0.05f, 0.05f);
+            Vector3 dorsal = Vector3.ProjectOnPlane(eyeThen - wristAt, fingers).normalized;
+            // The left hand frame on its anchor: fingers along +z, the palm towards +x, so the back of the hand is -x.
+            var glance = new Pose(wristAt, Quaternion.LookRotation(fingers, Vector3.Cross(fingers, -dorsal)));
+            Stage(35f, glance, rightLow);
+            Vector3 at = model != null && model.gameObject.activeSelf ? watch.transform.position : wristAt;
+            Shoot("22_eye_watch_glance", head.position, Quaternion.LookRotation(at - head.position));
+            Vector3 close = head.position + (at - head.position) * 0.55f;
+            var camera = Quaternion.LookRotation(at - head.position);
+            Shoot("22_eye_watch_glance_close", close, camera);
+        }
+        finally
+        {
+            hands.ControllerOverride = null;
+            hands.Dressed = false;
+            watch.Worn = false;
+            foreach (var (t, p, r, sc, on) in saved)
+            {
+                if (t == null) continue;
+                t.SetLocalPositionAndRotation(p, r);
+                t.localScale = sc;
+                if (t.gameObject.activeSelf != on) t.gameObject.SetActive(on);
+            }
+        }
     }
 
     /// <summary>

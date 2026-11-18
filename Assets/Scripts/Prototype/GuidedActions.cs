@@ -15,6 +15,12 @@ public enum ActionState
     Assisted,
     /// <summary>The window is over, it was not done, and nothing waited.</summary>
     Closed,
+    /// <summary>
+    /// The run left the site while its window was open (the early fall, build contract slice 3, W4): neither done by the
+    /// trainee nor done by the film, and nothing waits for it any more. <see cref="GuidedActions.Completed"/> is not
+    /// raised for it; <see cref="GuidedActions.Cancelled"/> is.
+    /// </summary>
+    Cancelled,
 }
 
 /// <summary>
@@ -71,6 +77,10 @@ public class GuidedAction
 /// (<see cref="CompleteHeldAsAssisted"/>). With waitForever false everything is slice 1 as it was.
 /// Hands: a tracked hand first, then the glove on a held controller (<see cref="ControllerHands"/>).
 /// Part B (walk mode): with a <see cref="Placement"/> the two steps are positions on the plank, s >= 0.3 and s >= 1.2.
+/// Slice 3, W3: `harness` is done once the harness (<see cref="HarnessGrab"/>) has been held for harnessLookHold
+/// (1.5 s) while the head looks within harnessLookAngle (30 degrees) of it; it holds at 41.1 s. It is only offered with
+/// a harness in the scene, and dropped into the street (gone) it ends as Assisted, so the voice can never wait for a
+/// harness that cannot be taken.
 /// </summary>
 public class GuidedActions : MonoBehaviour
 {
@@ -109,6 +119,9 @@ public class GuidedActions : MonoBehaviour
     [SerializeField] Wristwatch watch;
     [Tooltip("Optional. Without a tracked hand, the glove on a held controller is that hand (slice 2, A4).")]
     [SerializeField] ControllerHands controllerHands;
+    [Tooltip("The harness to take and look at (slice 3, W3). Without one, `harness` is not offered: it never opens, has " +
+             "no gate and does not count in WorstCaseHold, so the voice never waits for something that cannot be taken.")]
+    [SerializeField] HarnessGrab harness;
 
     [Header("Done when (build contract slice 1)")]
     [Tooltip("Palm: the right palm within this angle of straight up, held this long, seconds.")]
@@ -152,6 +165,30 @@ public class GuidedActions : MonoBehaviour
     public CueTimeline Timeline => timeline;
     public ControllerHands ControllerHands { get => controllerHands; set => controllerHands = value; }
     public Wristwatch Watch { get => watch; set => watch = value; }
+    /// <summary>The harness of `harness` (slice 3, W3); null: that action is not offered.</summary>
+    public HarnessGrab Harness { get => harness; set => harness = value; }
+
+    static PrototypeSettings defaults;
+    /// <summary>The numbers of slice 3 and later: from the settings, else the defaults.</summary>
+    PrototypeSettings Cfg
+    {
+        get
+        {
+            if (settings != null) return settings;
+            if (defaults == null)
+            {
+                defaults = ScriptableObject.CreateInstance<PrototypeSettings>();
+                defaults.hideFlags = HideFlags.HideAndDontSave;
+            }
+            return defaults;
+        }
+    }
+
+    /// <summary>
+    /// This action can be done in this scene: everything but `harness`, which needs a harness to take. An action that
+    /// is not offered never opens, holds nothing and is left out of <see cref="WorstCaseHold"/>.
+    /// </summary>
+    public bool Offered(GuidedAction a) => a != null && (a.cue != "harness" || harness != null);
     /// <summary>
     /// Walk mode (slice 2, B4): when set, `step_on` is done at head s >= <see cref="StepOnS"/> and `one_more` at
     /// s >= <see cref="OneMoreS"/>, walked or by stick. Null: slice 1's real step (0.25 m from where the head was).
@@ -191,6 +228,8 @@ public class GuidedActions : MonoBehaviour
     public event Action<GuidedAction> Opened;
     /// <summary>Raised once per action and run, when it turns Done (the trainee) or Assisted (the film).</summary>
     public event Action<GuidedAction> Completed;
+    /// <summary>Raised for each open action that <see cref="CancelOpen"/> closes (W4: the early fall).</summary>
+    public event Action<GuidedAction> Cancelled;
 
     /// <summary>
     /// The longest the film can wait in one run: the sum of the limits of the waiting actions, seconds. Infinite when
@@ -202,12 +241,15 @@ public class GuidedActions : MonoBehaviour
         {
             if (WaitForever) return float.PositiveInfinity;
             float sum = 0f;
-            foreach (var a in actions) if (a.waits) sum += a.limit;
+            foreach (var a in actions) if (a.waits && Offered(a)) sum += a.limit;
             return sum;
         }
     }
 
-    /// <summary>The actions of slice 1 (build contract table): 46 s of waiting at most.</summary>
+    /// <summary>
+    /// The actions of slice 1 (build contract table): 46 s of waiting at most; with the harness of slice 3 (W3) in the
+    /// scene 54 s.
+    /// </summary>
     public static List<GuidedAction> DefaultActions() => new List<GuidedAction>
     {
         new GuidedAction { cue = "palm", until = "factory", waits = true, limit = 8f },
@@ -216,6 +258,11 @@ public class GuidedActions : MonoBehaviour
         new GuidedAction { cue = "watch", until = "alone", waits = true, limit = 8f },
         // A breath at 30.60 s; quiet from 30.25 to 30.55 s.
         new GuidedAction { cue = "alone", until = "harness", waits = true, limit = 6f, lead = 0.3f },
+        // Slice 3, W3: take the harness and look at it. The window runs to `nobody` (contract) and the hold point is at
+        // the end of the harness lines, 41.1 s = `nobody` (56.6) - 15.5: the `dirty` line ends at 40.75 s and the
+        // `must_cross` line starts at 41.45 s; quiet from 40.75 to 41.40 s, quietest at 41.10 s (-60 dB; voice track, 50 ms
+        // RMS). The limit (slice 1 mode only) is the 8 s the slice 1 plan gave the harness.
+        new GuidedAction { cue = "harness", until = "nobody", waits = true, limit = 8f, lead = 15.5f },
         new GuidedAction { cue = "must_cross", until = "plank", waits = true, limit = 6f },
         new GuidedAction { cue = "plank", until = "step_on", waits = true, limit = 6f },
         // An inhale from 56.35 to 56.45 s; quiet at 56.25 to 56.30 s.
@@ -250,8 +297,9 @@ public class GuidedActions : MonoBehaviour
         {
             float opens = table != null ? table.TimeOf(a.cue) : float.NaN;
             float ends = table != null ? table.TimeOf(a.until) : float.NaN;
-            // An action whose cues the table does not have never opens.
-            a.inTable = !float.IsNaN(opens) && !float.IsNaN(ends);
+            // An action whose cues the table does not have never opens; nor does one this scene cannot offer (W3: no
+            // harness to take).
+            a.inTable = !float.IsNaN(opens) && !float.IsNaN(ends) && Offered(a);
             // An action's own lead places its hold point; one that does not hold keeps the full window (slice 1).
             a.closeTime = ends - (a.lead > 0f && (a.waits || waitForeverRun) ? a.lead : HoldLead);
             // Waiting forever, every action waits for its doing, `one_more` too (slice 2, A2); its own gate is the one
@@ -363,6 +411,27 @@ public class GuidedActions : MonoBehaviour
     }
 
     /// <summary>
+    /// The early fall (build contract slice 3, W4): every open action closes without completing, as
+    /// <see cref="ActionState.Cancelled"/>: no <see cref="Completed"/> (nothing the film does in answer to an action
+    /// happens), and its gate opens if the clock asks it again (the film freezes the clock and drops its gates anyway).
+    /// Actions whose cue has not come stay Pending; the jump past their cues means they never open. Returns how many
+    /// were closed.
+    /// </summary>
+    public int CancelOpen()
+    {
+        int closed = 0;
+        foreach (var a in actions)
+        {
+            if (a.State != ActionState.Open) continue;
+            if (a.gated && timeline != null && timeline.Holding && timeline.Time >= a.closeTime - Slack) a.HeldSeconds = timeline.HeldFor;
+            a.State = ActionState.Cancelled;
+            closed++;
+            Cancelled?.Invoke(a);
+        }
+        return closed;
+    }
+
+    /// <summary>
     /// For the look around: the side the head has turned less so far in this action's window, +1 right or -1 left
     /// (the hint's arrow points there). A side already passed counts as turned.
     /// </summary>
@@ -394,6 +463,13 @@ public class GuidedActions : MonoBehaviour
             // At the end of its window a waiting action has the clock held at its gate; anything else is over. (That
             // also covers a gate lost to a new Play without a new Begin.)
             if (timeline.Time >= a.closeTime && !(a.gated && timeline.Holding)) a.State = ActionState.Closed;
+            else if (a.cue == "harness" && harness != null && harness.Gone)
+            {
+                // Dropped into the street (W3): there is nothing left to take, so the wait cannot be met. It ends as
+                // the trainer's escape would, and the voice goes on.
+                if (a.gated && timeline.Holding && timeline.Time >= a.closeTime - Slack) a.HeldSeconds = timeline.HeldFor;
+                Complete(a, ActionState.Assisted);
+            }
             else if (Detect(a, dt))
             {
                 // Done while the voice was waiting for it: that is how long it waited.
@@ -412,6 +488,7 @@ public class GuidedActions : MonoBehaviour
             case "factory": return Held(a, dt, LooksAt(factoryTarget, gazeAngle), gazeHold);
             case "watch": return Held(a, dt, LooksAtWrist(), watchHold);
             case "alone": return LookedBothWays(a);
+            case "harness": return Held(a, dt, LooksAtHeldHarness(), Cfg.harnessLookHold);
             case "must_cross": return Held(a, dt, LooksAt(farSideTarget, gazeAngle), gazeHold);
             case "plank": return Held(a, dt, LooksAt(plankTarget, plankGazeAngle), gazeHold);
             case "step_on":
@@ -452,6 +529,13 @@ public class GuidedActions : MonoBehaviour
     {
         if (head == null || target == null) return false;
         return Vector3.Angle(head.forward, target.position - head.position) <= maxAngle + AngleSlack;
+    }
+
+    /// <summary>W3: the harness is in a hand and the head looks within harnessLookAngle of its centre.</summary>
+    bool LooksAtHeldHarness()
+    {
+        if (head == null || harness == null || !harness.Held) return false;
+        return Vector3.Angle(head.forward, harness.Centre - head.position) <= Cfg.harnessLookAngle + AngleSlack;
     }
 
     bool LooksAtWrist()

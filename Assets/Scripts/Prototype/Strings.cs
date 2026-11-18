@@ -17,6 +17,8 @@ public static class Strings
     public const string HintFactory = "Fabrikaya bak";
     public const string HintWatch = "Sol bileğindeki saate bak";
     public const string HintAlone = "Etrafına bak";
+    /// <summary>Slice 3, W3: take the harness on the right and look at it.</summary>
+    public const string HintHarness = "Sağındaki emniyet kemerini al ve incele";
     public const string HintMustCross = "Karşıdaki binaya bak";
     public const string HintPlank = "Aşağıya, kalasa bak";
     public const string HintStepOn = "Kalasa çık";
@@ -31,6 +33,7 @@ public static class Strings
             case "factory": return HintFactory;
             case "watch": return HintWatch;
             case "alone": return HintAlone;
+            case "harness": return HintHarness;
             case "must_cross": return HintMustCross;
             case "plank": return HintPlank;
             case "step_on": return HintStepOn;

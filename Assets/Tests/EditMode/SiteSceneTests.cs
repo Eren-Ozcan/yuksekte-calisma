@@ -449,14 +449,16 @@ public class SiteSceneTests
         Assert.AreEqual(hands, Field<Wristwatch>(director, "watch").ControllerHands);
         Assert.AreEqual(hands, Field<PalmRain>(director, "palm").ControllerHands);
         Assert.AreEqual("CenterEyeAnchor", Field<Wristwatch>(director, "watch").Eye?.name, "the watch face hides from behind this eye");
-        var gloveMaterial = Field<Material>(Field<HandGloves>(director, "gloves"), "glove");
+        // Slice 3 (W2.2) changed this check: the controller gloves are the Blender models on their own palette material
+        // (GlovesPalette, the same wet dirty grey), no longer the primitives in the tracked hands' Glove material (the
+        // hand-tracking mesh has no palette UVs, so the tracked hands keep Glove). Slice3BodyTests checks the models.
         foreach (var glove in new[] { hands.LeftGlove, hands.RightGlove })
         {
             Assert.IsNotNull(glove, "glove model");
             Assert.IsFalse(glove.gameObject.activeSelf, $"{glove.name} saved hidden");
             var renderers = glove.GetComponentsInChildren<Renderer>(true);
             Assert.IsNotEmpty(renderers, glove.name);
-            foreach (var r in renderers) Assert.AreEqual(gloveMaterial, r.sharedMaterial, $"{r.name}: the same glove as on the tracked hands");
+            foreach (var r in renderers) Assert.AreEqual("GlovesPalette", r.sharedMaterial?.name, $"{r.name}: the gloves' palette material");
         }
     }
 

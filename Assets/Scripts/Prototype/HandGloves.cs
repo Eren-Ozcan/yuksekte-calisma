@@ -2,8 +2,9 @@ using UnityEngine;
 
 /// <summary>
 /// Work gloves on the trainee's tracked hands during the dream (user decision 2026-12-10). Only the headset's own hand
-/// mesh is used: fists on the controllers and short sleeves were tried and dropped (they looked cut off from the body).
-/// Out of the dream (the bedroom, idle) the hands keep their own material.
+/// mesh is used (the 2026-12-10 fists and short sleeves were dropped: they looked cut off from the body). Out of the
+/// dream (the bedroom, idle) the hands keep their own material. Slice 3 (W2): the held controllers wear the Blender
+/// gloves (<see cref="ControllerHands"/>), and the jacket sleeves (<see cref="ArmRig"/>) reach a tracked hand's wrist too.
 /// </summary>
 public class HandGloves : MonoBehaviour
 {

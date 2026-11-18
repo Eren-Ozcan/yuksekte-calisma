@@ -14,6 +14,10 @@ using UnityEngine;
 /// at the gate's time and pauses the narration there while the world goes on, and goes on from the same place when
 /// the test says open. Without gates it never waits. A hold is not a pause: <see cref="Pause"/> stops the hold's
 /// timer too, and <see cref="Resume"/> leaves the narration stopped while a gate is still closed.
+///
+/// The early fall (build contract slice 3, W4) is the one exception to "never skips": <see cref="Freeze"/> stands the
+/// clock still in the black, and <see cref="JumpTo"/> then moves it forward to a later cue, skipping every cue and delayed
+/// action in between, and puts the narration on that cue's sample.
 /// </summary>
 public class CueTimeline : MonoBehaviour
 {
@@ -49,6 +53,11 @@ public class CueTimeline : MonoBehaviour
 
     /// <summary>Stopped at a closed gate: the narration is paused, the world goes on.</summary>
     public bool Holding { get; private set; }
+    /// <summary>
+    /// Stood still by <see cref="Freeze"/> (the early fall's black, W4): nothing fires, the narration stays paused, until
+    /// <see cref="JumpTo"/>, <see cref="Play"/> or <see cref="Stop"/>. Not a hold and not a pause.
+    /// </summary>
+    public bool Frozen { get; private set; }
     /// <summary>Seconds in the current hold, 0 when not holding.</summary>
     public float HeldFor => (float)heldFor;
     /// <summary>Seconds held since <see cref="Play"/>.</summary>
@@ -66,6 +75,7 @@ public class CueTimeline : MonoBehaviour
         nextCue = 0;
         scheduled.Clear();
         ClearGates();
+        Frozen = false;
         Running = true;
         Paused = false;
         if (narration != null && narration.clip != null)
@@ -81,6 +91,7 @@ public class CueTimeline : MonoBehaviour
     {
         Running = false;
         Paused = false;
+        Frozen = false;
         scheduled.Clear();
         ClearGates();
         if (narration != null) narration.Stop();
@@ -97,8 +108,8 @@ public class CueTimeline : MonoBehaviour
     {
         if (!Running || !Paused) return;
         Paused = false;
-        // Still at a closed gate: the narration stays stopped until the hold ends.
-        if (Holding) return;
+        // Still at a closed gate, or frozen: the narration stays stopped until the hold ends or the jump.
+        if (Holding || Frozen) return;
         if (narration != null && narration.clip != null && Time < narration.clip.length) narration.UnPause();
     }
 
@@ -131,8 +142,63 @@ public class CueTimeline : MonoBehaviour
         if (narration == null || narration.clip == null || !narration.isPlaying) return;
         // The play position has run a frame past the gate: back to the gate's own sample, so the voice goes on from
         // there with nothing skipped.
+        ParkNarration(Time);
+    }
+
+    /// <summary>Pauses the narration and puts its play position on the sample of the given time (it stays paused).</summary>
+    void ParkNarration(float time)
+    {
         narration.Pause();
-        narration.timeSamples = Mathf.Clamp(Mathf.RoundToInt(Time * narration.clip.frequency), 0, narration.clip.samples - 1);
+        narration.timeSamples = Mathf.Clamp(Mathf.RoundToInt(time * narration.clip.frequency), 0, narration.clip.samples - 1);
+    }
+
+    /// <summary>
+    /// The early fall's black (W4): drops every delayed action and every gate (a hold ends without opening anything) and
+    /// stands the clock where it is, the narration paused on this sample, until <see cref="JumpTo"/> (or Play, Stop).
+    /// Pause and Resume keep working on top of it; Resume leaves the narration stopped while frozen.
+    /// </summary>
+    public void Freeze()
+    {
+        if (!Running) return;
+        scheduled.Clear();
+        gates.Clear();
+        Holding = false;
+        heldFor = 0.0;
+        Frozen = true;
+        if (narration != null && narration.clip != null && narration.isPlaying) ParkNarration(Time);
+    }
+
+    /// <summary>
+    /// Forward to a later cue (W4: the early fall goes on at `black`): drops every delayed action and gate, skips the cues
+    /// before it without firing them (by table position, so a cue at the same time but earlier in the table, `cut` before
+    /// `black`, is skipped too), puts the clock and the narration on that cue's time and sample, ends a freeze, and fires
+    /// the cue now. The narration seek is the hold's: paused, moved to the sample, unpaused (not while paused). False, and
+    /// nothing changes, when the clock is not running or the cue is not ahead in the table.
+    /// </summary>
+    public bool JumpTo(string cue)
+    {
+        if (!Running || table == null) return false;
+        int index = -1;
+        for (int i = nextCue; i < table.cues.Count; i++)
+        {
+            if (table.cues[i].name == cue) { index = i; break; }
+        }
+        if (index < 0) return false;
+        float time = Mathf.Max(Time, table.cues[index].time);
+        scheduled.Clear();
+        gates.Clear();
+        Holding = false;
+        heldFor = 0.0;
+        Frozen = false;
+        nextCue = index;
+        Time = time;
+        if (narration != null && narration.clip != null)
+        {
+            ParkNarration(time);
+            if (!Paused && time < narration.clip.length) narration.UnPause();
+        }
+        AdvanceTo(time);
+        return true;
     }
 
     void EndHold()
@@ -166,7 +232,7 @@ public class CueTimeline : MonoBehaviour
     /// </summary>
     public void Tick(float dt)
     {
-        if (!Running || Paused) return;
+        if (!Running || Paused || Frozen) return;
         if (Holding)
         {
             var gate = gates.Count > 0 ? gates[0] : null;
@@ -197,7 +263,7 @@ public class CueTimeline : MonoBehaviour
     /// </summary>
     public void AdvanceTo(float t)
     {
-        if (!Running) return;
+        if (!Running || Frozen) return;
         if (t < Time) t = Time;
         while (Running)
         {

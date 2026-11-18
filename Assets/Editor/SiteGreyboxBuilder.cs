@@ -63,6 +63,7 @@ public static class SiteGreyboxBuilder
         VehicleKit.Begin();
         PropKit.Begin();
         ScenePropKit.Begin();
+        GlovesKit.Begin();
         PeopleKit.Begin();
         carShadow = null;
         TreeKit.Begin();
@@ -109,7 +110,7 @@ public static class SiteGreyboxBuilder
             plank.GetComponent<MeshFilter>().sharedMesh = SiteLook.BoxMesh(
                 new Vector3(settings.plankWidth, settings.plankThickness, settings.plankLength), false, null,
                 Mathf.CeilToInt(settings.plankLength / 0.1f));
-        BuildHarness(near);
+        var harnessModel = BuildHarness(near);
 
         // The street under the plank: one lane with a sidewalk on each side, joining the two side streets.
         var street = new GameObject("Street").transform;
@@ -259,15 +260,18 @@ public static class SiteGreyboxBuilder
         SetRef(director, "watch", watch);
         SetRef(director, "gloves", gloves);
         SetRef(director, "controllerGloves", controllerGloves);
-        // The actions the voice waits for (docs/INTERACTION_PLAN.md, build contract slices 1 and 2).
-        var guided = BuildGuidedActions(rig.transform, centerEye, startSpot, surroundings, gap, palm, watch, controllerGloves);
+        // The harness to take, look at and put back (slice 3, W3); null without the harness kit.
+        var harnessGrab = BuildHarnessGrab(harnessModel, systems, rig.transform, timeline, startSpot, plankMotion);
+        if (harnessGrab != null) SetRef(director, "harness", harnessGrab);
+        // The actions the voice waits for (docs/INTERACTION_PLAN.md, build contract slices 1, 2 and 3).
+        var guided = BuildGuidedActions(rig.transform, centerEye, startSpot, surroundings, gap, palm, watch, controllerGloves, harnessGrab);
         SetRef(director, "actions", guided);
         // Walk mode (slice 2, B4): the steps are positions on the plank, read from the rig placement.
         SetRef(guided, "placement", placement);
         // The hint while the voice waits (slice 2, A3).
         BuildHintDisplay(centerEye, guided, startSpot, gap);
         // Walk mode (slice 2, part B): thumbstick walk and turn, and the transparent walls at the limits.
-        BuildWalkControls(director, placement);
+        BuildWalkControls(director, placement, comfort);
 
         // Feet stand-in: two boots under the head, with trouser legs up to the hips (Tools/Blender/boots.py; user
         // feedback 2026-12-08: the box boots looked bad, the legs should show). Boxes when the models are missing.
@@ -276,7 +280,10 @@ public static class SiteGreyboxBuilder
         var bootRight = LoadModelMesh("Assets/Models/Boots/Boot_Right.fbx");
         var legMesh = LoadModelMesh("Assets/Models/Boots/Leg.fbx");
         var hipsMesh = LoadModelMesh("Assets/Models/Boots/Hips.fbx");
-        var torsoMesh = LoadModelMesh("Assets/Models/Boots/Torso.fbx");
+        // Torso_v4 (slice 3, W2.1): the jacket closed at the top (yoke and collar), shoulders for the sleeves.
+        var torsoMesh = LoadModelMesh("Assets/Models/Boots/Torso_v4.fbx");
+        var upperArmMesh = LoadModelMesh("Assets/Models/Boots/UpperArm.fbx");
+        var forearmMesh = LoadModelMesh("Assets/Models/Boots/Forearm.fbx");
         if (bootLeft != null && bootRight != null && legMesh != null && hipsMesh != null)
         {
             // Matte tan work-boot leather (boots v2, audit 2026-12-09: the glossy dark brown read as a dress shoe).
@@ -290,7 +297,21 @@ public static class SiteGreyboxBuilder
             MeshPart("Hips", feet, hipsMesh, Vector3.zero, cloth, leather);
             // Work jacket with a small belly above the belt (user feedback 2026-12-10: looking down showed only the
             // top of the hips).
-            if (torsoMesh != null) MeshPart("Torso", feet, torsoMesh, Vector3.zero, Mat("Jacket", new Color(0.2f, 0.21f, 0.18f), 0.05f));
+            var jacket = Mat("Jacket", new Color(0.2f, 0.21f, 0.18f), 0.05f);
+            if (torsoMesh != null) MeshPart("Torso", feet, torsoMesh, Vector3.zero, jacket);
+            // Jacket sleeves (slice 3, W2.3; ArmRig stretches them from the shoulder to the glove's SleeveEnd): slot 0 the
+            // jacket, slot 1 the dark lining inside the hem. Saved hidden: they show only with their glove.
+            if (upperArmMesh != null && forearmMesh != null)
+            {
+                var lining = Mat("JacketInside", new Color(0.03f, 0.03f, 0.028f), 0.02f);
+                foreach (var (name, mesh) in new[] { ("UpperArmLeft", upperArmMesh), ("ForearmLeft", forearmMesh),
+                                                     ("UpperArmRight", upperArmMesh), ("ForearmRight", forearmMesh) })
+                {
+                    var sleeve = MeshPart(name, feet, mesh, Vector3.zero, jacket, lining);
+                    sleeve.GetComponent<MeshRenderer>().lightProbeUsage = LightProbeUsage.BlendProbes;
+                    sleeve.SetActive(false);
+                }
+            }
         }
         else
         {
@@ -302,9 +323,17 @@ public static class SiteGreyboxBuilder
         SetRef(feetComponent, "rig", rig.transform);
         SetRef(feetComponent, "placement", placement);
         SetRef(feetComponent, "plank", plank.transform);
+        // Walk mode steps (slice 3, W2.4) read the interaction model from the settings.
+        SetRef(feetComponent, "settings", settings);
+        // The arms (slice 3, W2.3), posed by the body at the end of each frame.
+        var armRig = feet.gameObject.AddComponent<ArmRig>();
+        SetRef(armRig, "hands", controllerGloves);
+        SetRef(armRig, "settings", settings);
         SetRef(director, "feet", feetComponent);
 
-        BuildFilmAudio(systems, timeline, sounds, narration, centerEye, feet, bedSpot, seagull, truck != null ? truck.gameObject : null, near);
+        var filmAudio = BuildFilmAudio(systems, timeline, sounds, narration, centerEye, feet, bedSpot, seagull, truck != null ? truck.gameObject : null, near);
+        // The early fall's sound (slice 3, W4): the site stops, the fall rush, the narrator's line slot.
+        SetRef(director, "filmAudio", filmAudio);
 
         Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
         EditorSceneManager.SaveScene(scene, ScenePath);
@@ -503,7 +532,7 @@ public static class SiteGreyboxBuilder
     /// The film's sound (FilmAudio; audio/staging/manifest.md): the voice track, the inner voices and the woman placed
     /// in space where the track is muted for them, beds, placed loops and one-shots on the cues and SoundCues hooks.
     /// </summary>
-    static void BuildFilmAudio(GameObject systems, CueTimeline timeline, SoundCues sounds, AudioSource narration, Transform head,
+    static FilmAudio BuildFilmAudio(GameObject systems, CueTimeline timeline, SoundCues sounds, AudioSource narration, Transform head,
         Transform feet, Transform bedSpot, Seagull seagull, GameObject truck, Transform near)
     {
         var go = new GameObject("FilmAudio");
@@ -599,6 +628,7 @@ public static class SiteGreyboxBuilder
         Clips("plankStress", Sfx("sfx_plank_stress_", 1, 8));
         Clips("plankCreaks", Sfx("sfx_plank_creak_", 6, 8));
         so.ApplyModifiedPropertiesWithoutUndo();
+        return audio;
     }
 
     /// <summary>Rain streaks: unlit, transparent, a little blue-grey. Saved as an asset so the build includes the shader.</summary>
@@ -988,7 +1018,7 @@ public static class SiteGreyboxBuilder
     /// The stack (1.2 m long, 0.8 m deep, top at 0.864 m) is turned so its long +z side faces the trainee: that face
     /// is 0.37 m right of the start spot's line, clear of the walk to the plank (x = 0, 0.4 m wide), and the stack
     /// ends 0.12 m before the slab edge. The harness lies loose on top, its straps hanging over the face towards the
-    /// trainee, about 0.8 m from the head: in reach without bending. Static stack; the harness moves later (grab).
+    /// trainee, about 0.8 m from the head: in reach without bending. Static stack; the harness moves (HarnessGrab, W3).
     /// </summary>
     static Transform BuildHarness(Transform near)
     {
@@ -1003,6 +1033,28 @@ public static class SiteGreyboxBuilder
         harness.transform.localPosition = HarnessKit.HarnessOnStack;
         foreach (var t in harness.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
         return harness.transform;
+    }
+
+    /// <summary>
+    /// Taking the harness (slice 3, W3; HarnessGrab): on its own object beside the harness model, which it moves and
+    /// hides. The pinch is read from the tracked hands; the hand frames come from the guided actions (BuildGuidedActions
+    /// wires that); the slab top and the gap from the start spot; the plank top from the plank. Null without the kit.
+    /// </summary>
+    static HarnessGrab BuildHarnessGrab(Transform harnessModel, GameObject systems, Transform rig, CueTimeline timeline,
+        Transform startSpot, PlankMotion plankMotion)
+    {
+        if (harnessModel == null) return null;
+        var go = new GameObject("HarnessGrab");
+        go.transform.SetParent(systems.transform, false);
+        var grab = go.AddComponent<HarnessGrab>();
+        SetRef(grab, "settings", settings);
+        SetRef(grab, "timeline", timeline);
+        SetRef(grab, "harness", harnessModel);
+        SetRef(grab, "rightHand", FindChild(rig, "OVRHandRight").GetComponent<OVRHand>());
+        SetRef(grab, "leftHand", FindChild(rig, "OVRHandLeft").GetComponent<OVRHand>());
+        SetRef(grab, "startSpot", startSpot);
+        SetRef(grab, "plank", plankMotion);
+        return grab;
     }
 
     static GameObject KitPiece(string model, Transform root, Vector3 position, Quaternion rotation)
@@ -1632,6 +1684,24 @@ public static class SiteGreyboxBuilder
         root.localPosition = new Vector3(-0.2f, 1.1f, 0.3f);   // hidden here; the watch shows only on a tracked wrist
         var model = new GameObject("Model").transform;
         model.SetParent(root, false);
+        if (GlovesKit.WatchAvailable)
+        {
+            // The worn watch (slice 3, W2.2; Tools/Blender/gloves.py): the bedside watch's case and face on a strap closed
+            // round the glove's cuff, the same frame, its origin on the strap's inner face under the case (an identity
+            // pose on the glove's WatchMount). The bedside model (Props/Wristwatch.fbx) stays in the project as it was.
+            var worn = GlovesKit.InstantiateWatch(model);
+            var face = worn.transform.Find("Face");
+            if (face == null) throw new System.InvalidOperationException("Wristwatch_Worn has no Face child");
+            face.GetComponent<Renderer>().sharedMaterial = DisplayGlass();
+            Digits("Digits", worn.transform, face.localPosition + new Vector3(0f, 0.0004f, 0f), Quaternion.Euler(90f, 0f, 0f), 0.0085f,
+                new Color(0.75f, 0.95f, 0.8f));
+            foreach (var r in worn.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.lightProbeUsage = LightProbeUsage.BlendProbes;
+            }
+            return FinishWristwatch(root, rig);
+        }
         if (ScenePropKit.Available)
         {
             // Blender watch: origin at the bottom centre, strap along z, the Face quad (26 x 16 mm) facing +y.
@@ -1704,12 +1774,18 @@ public static class SiteGreyboxBuilder
     /// where the plank ends, the plank's middle.
     /// </summary>
     static GuidedActions BuildGuidedActions(Transform rig, Transform head, Transform startSpot, Transform surroundings,
-        float gap, PalmRain palm, Wristwatch watch, ControllerHands controllerHands)
+        float gap, PalmRain palm, Wristwatch watch, ControllerHands controllerHands, HarnessGrab harnessGrab)
     {
         var go = new GameObject("GuidedActions");
         var guided = go.AddComponent<GuidedActions>();
         SetRef(guided, "settings", settings);
         SetRef(guided, "controllerHands", controllerHands);
+        // W3: `harness` is offered only with a harness to take; the harness reads its hands from these actions.
+        if (harnessGrab != null)
+        {
+            SetRef(guided, "harness", harnessGrab);
+            SetRef(harnessGrab, "actions", guided);
+        }
         SetRef(guided, "head", head);
         SetRef(guided, "rig", rig);
         // The start spot faces along the plank; the rig does not once it is turned to the trainee's own heading.
@@ -1811,13 +1887,15 @@ public static class SiteGreyboxBuilder
     /// 2: quads, no lighting, drawn only when near). Each wall's quad is laid out at run time from the limits; the
     /// renderers are saved hidden.
     /// </summary>
-    static WalkControls BuildWalkControls(FilmDirector director, RigPlacement placement)
+    static WalkControls BuildWalkControls(FilmDirector director, RigPlacement placement, ComfortVignette comfort)
     {
         var go = new GameObject("WalkMode");
         var walk = go.AddComponent<WalkControls>();
         SetRef(walk, "settings", settings);
         SetRef(walk, "director", director);
         SetRef(walk, "placement", placement);
+        // The smooth turn narrows the comfort vignette (slice 3, W1.3), wired here rather than looked up at run time.
+        SetRef(walk, "vignette", comfort);
 
         // A 25 cm grid: thin bright lines on a faint fill, so the wall reads as a surface, not as a dimmed view.
         var grid = EffectTexture("WalkWallGrid", 64, 64, true, (u, v) =>
@@ -1854,8 +1932,9 @@ public static class SiteGreyboxBuilder
 
     /// <summary>
     /// Gloves on the held Touch controllers (ControllerHands, build contract slice 2 A4): a gloved fist for each hand in
-    /// the hand frame (+z to the fingers, +y out of the back, the origin at the wrist), the same glove material as the
-    /// tracked-hand gloves. The grip pose is assumed ([test] on the headset): see ControllerHands.
+    /// the hand frame (+z to the fingers, +y out of the back, the origin at the wrist). Slice 3 (W2.2): the Blender gloves
+    /// on their palette; without them the slice 2 primitives in the tracked-hand glove material. The grip pose is
+    /// assumed ([test] on the headset): see ControllerHands.
     /// </summary>
     static ControllerHands BuildControllerGloves(Transform rig)
     {
@@ -1869,15 +1948,25 @@ public static class SiteGreyboxBuilder
             float thumbSide = right ? -1f : 1f;
             var root = new GameObject(name).transform;
             root.SetParent(go.transform, false);
-            Shape(PrimitiveType.Cube, "Back", root, new Vector3(0f, 0f, 0.05f), new Vector3(0.085f, 0.032f, 0.09f), glove, world: false);
-            // The fingers closed round the grip: a roll under the knuckles, on the palm side.
-            Shape(PrimitiveType.Capsule, "Fingers", root, new Vector3(-thumbSide * 0.004f, -0.026f, 0.092f), new Vector3(0.036f, 0.04f, 0.036f), glove, world: false)
-                .transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-            var thumb = Shape(PrimitiveType.Capsule, "Thumb", root, new Vector3(thumbSide * 0.045f, -0.008f, 0.06f), new Vector3(0.024f, 0.03f, 0.024f), glove, world: false);
-            thumb.transform.localRotation = Quaternion.Euler(70f, thumbSide * -20f, 0f);
-            // The cuff round the wrist.
-            Shape(PrimitiveType.Cylinder, "Cuff", root, new Vector3(0f, 0f, -0.01f), new Vector3(0.075f, 0.025f, 0.06f), glove, world: false)
-                .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            if (GlovesKit.Available)
+            {
+                // The Blender work gloves closed round the grip (slice 3, W2.1/W2.2), in the hand frame itself (identity
+                // under the root ControllerHands poses), on the gloves' palette, with their empties SleeveEnd and, on the
+                // left glove, WatchMount (ControllerHands keeps their poses as constants; SiteSceneTests checks them).
+                GlovesKit.Instantiate(right ? "Glove_Right" : "Glove_Left", root);
+            }
+            else
+            {
+                Shape(PrimitiveType.Cube, "Back", root, new Vector3(0f, 0f, 0.05f), new Vector3(0.085f, 0.032f, 0.09f), glove, world: false);
+                // The fingers closed round the grip: a roll under the knuckles, on the palm side.
+                Shape(PrimitiveType.Capsule, "Fingers", root, new Vector3(-thumbSide * 0.004f, -0.026f, 0.092f), new Vector3(0.036f, 0.04f, 0.036f), glove, world: false)
+                    .transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                var thumb = Shape(PrimitiveType.Capsule, "Thumb", root, new Vector3(thumbSide * 0.045f, -0.008f, 0.06f), new Vector3(0.024f, 0.03f, 0.024f), glove, world: false);
+                thumb.transform.localRotation = Quaternion.Euler(70f, thumbSide * -20f, 0f);
+                // The cuff round the wrist.
+                Shape(PrimitiveType.Cylinder, "Cuff", root, new Vector3(0f, 0f, -0.01f), new Vector3(0.075f, 0.025f, 0.06f), glove, world: false)
+                    .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            }
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 r.shadowCastingMode = ShadowCastingMode.Off;

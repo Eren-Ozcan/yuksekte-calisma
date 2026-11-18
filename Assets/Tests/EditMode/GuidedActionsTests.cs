@@ -439,6 +439,8 @@ public class GuidedActionsTests
             ("factory", "watch", true, 6f),
             ("watch", "alone", true, 8f),
             ("alone", "harness", true, 6f),
+            // Slice 3, W3 added this row (harness, window to `nobody`, hold point 41.1 s, 8 s in slice 1 mode).
+            ("harness", "nobody", true, 8f),
             ("must_cross", "plank", true, 6f),
             ("plank", "step_on", true, 6f),
             ("step_on", "nobody", true, 6f),
@@ -451,7 +453,8 @@ public class GuidedActionsTests
         };
         foreach (var (name, actions) in lists)
         {
-            Assert.AreEqual(expected.Length, actions.Count, $"{name}: the eight actions of slice 1, no more (harness and dirty are slice 2)");
+            // Slice 3, W3: nine rows now, the eight of slice 1 and `harness` (`dirty` stayed in the harness lines).
+            Assert.AreEqual(expected.Length, actions.Count, $"{name}: the eight actions of slice 1 and `harness` of slice 3, no more");
             foreach (var row in expected)
             {
                 GuidedAction found = null;
@@ -498,7 +501,9 @@ public class GuidedActionsTests
         float sum = 0f;
         foreach (var action in guided.Actions)
         {
-            if (action.waits) sum += action.limit;
+            // Slice 3, W3: `harness` is offered only with a harness to take; this fixture has none, so it does not wait
+            // and is not in the sum (with one it adds 8 s: 54 s, Slice3HarnessTests).
+            if (action.waits && guided.Offered(action)) sum += action.limit;
         }
         Assert.AreEqual(sum, guided.WorstCaseHold, 1e-4f, "WorstCaseHold is the sum of `limit` over the waiting actions");
         Assert.AreEqual(46f, guided.WorstCaseHold, 1e-4f, "slice 1 can wait 46 s at most");
