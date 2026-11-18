@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Canardo55/sounds/538015/
+title: Herring Gull 2.wav by Canardo55
+author: Canardo55
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/538/538015_11982267-hq.ogg

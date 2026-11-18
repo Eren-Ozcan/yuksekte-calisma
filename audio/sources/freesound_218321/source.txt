@@ -1,0 +1,5 @@
+url: https://freesound.org/people/SpliceSound/sounds/218321/
+title: Julian's Door - open and close, hinge only.wav by SpliceSound
+author: SpliceSound
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/218/218321_1480854-hq.ogg

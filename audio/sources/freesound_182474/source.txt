@@ -1,0 +1,5 @@
+url: https://freesound.org/people/keweldog/sounds/182474/
+title: car horn.wav by keweldog
+author: keweldog
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/182/182474_3153523-hq.ogg

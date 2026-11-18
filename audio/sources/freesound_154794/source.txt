@@ -1,0 +1,5 @@
+url: https://freesound.org/people/felix.blume/sounds/154794/
+title: A flag flapping in the wind, at the small village of Assem Souk, in the High Atlas (Morocco). by felix.blume
+author: felix.blume
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/154/154794_1661766-hq.ogg

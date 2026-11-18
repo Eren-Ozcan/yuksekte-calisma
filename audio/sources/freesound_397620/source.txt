@@ -1,0 +1,5 @@
+url: https://freesound.org/people/laft2k/sounds/397620/
+title: Wood Creaking.wav by laft2k
+author: laft2k
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/397/397620_2063984-hq.ogg

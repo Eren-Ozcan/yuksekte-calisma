@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Yuval/sounds/208878/
+title: footsteps soft slippers by Yuval
+author: Yuval
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/208/208878_770707-hq.ogg

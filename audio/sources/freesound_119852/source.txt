@@ -1,0 +1,5 @@
+url: https://freesound.org/people/kbnevel/sounds/119852/
+title: Rubber_squeaks.aif by kbnevel
+author: kbnevel
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/119/119852_1990690-hq.ogg

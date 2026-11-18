@@ -1,0 +1,5 @@
+url: https://freesound.org/people/qubodup/sounds/802595/
+title: Creaking Floorboards 13 Long Slow by qubodup
+author: qubodup
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/802/802595_71257-hq.ogg

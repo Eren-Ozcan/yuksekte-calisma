@@ -1,0 +1,5 @@
+url: https://freesound.org/people/flashdeejay/sounds/241032/
+title: Bird flying away.wav by flashdeejay
+author: flashdeejay
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/241/241032_3900275-hq.ogg

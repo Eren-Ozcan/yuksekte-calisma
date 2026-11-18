@@ -1,0 +1,5 @@
+url: https://freesound.org/people/IENBA/sounds/761024/
+title: Very Quiet Indoor Roomtone by IENBA
+author: IENBA
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/761/761024_9616576-hq.ogg

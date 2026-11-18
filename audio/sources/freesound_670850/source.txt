@@ -1,0 +1,5 @@
+url: https://freesound.org/people/bruno.auzet/sounds/670850/
+title: rubber boots in mud.wav by bruno.auzet
+author: bruno.auzet
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/670/670850_11519060-hq.ogg

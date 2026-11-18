@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Funky_Audio/sounds/698824/
+title: WOODFric_floor boards creaking slowly_Funky Audio_FASS.wav by Funky_Audio
+author: Funky_Audio
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/698/698824_14953219-hq.ogg

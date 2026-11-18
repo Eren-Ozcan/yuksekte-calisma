@@ -1,0 +1,5 @@
+url: https://freesound.org/people/unreadpages/sounds/338214/
+title: STE-022 flapping plastic.wav by unreadpages
+author: unreadpages
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/338/338214_2688204-hq.ogg

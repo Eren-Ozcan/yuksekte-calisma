@@ -1,0 +1,5 @@
+url: https://freesound.org/people/giddster/sounds/394940/
+title: Raindrops on window sill 7 (close) by giddster
+author: giddster
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/394/394940_1738686-hq.ogg

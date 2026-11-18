@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Pfannkuchn/sounds/258163/
+title: Passing cars on wet cobblestone street, light rain, city by Pfannkuchn
+author: Pfannkuchn
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/258/258163_627541-hq.ogg

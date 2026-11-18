@@ -1,0 +1,5 @@
+url: https://freesound.org/people/13GPanska_Taborsky_Radovan/sounds/378138/
+title: Walking in slippers by 13GPanska_Taborsky_Radovan
+author: 13GPanska_Taborsky_Radovan
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/378/378138_7013600-hq.ogg

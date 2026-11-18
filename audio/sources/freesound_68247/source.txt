@@ -1,0 +1,5 @@
+url: https://freesound.org/people/shakaharu/sounds/68247/
+title: sneaker_skid.wav by shakaharu
+author: shakaharu
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/68/68247_357009-hq.ogg

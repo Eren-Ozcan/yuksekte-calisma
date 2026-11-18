@@ -1,0 +1,5 @@
+url: https://freesound.org/people/barkenov/sounds/640652/
+title: soft rain and gutter.WAV by barkenov
+author: barkenov
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/640/640652_2414299-hq.ogg

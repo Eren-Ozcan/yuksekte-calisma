@@ -1,0 +1,5 @@
+url: https://freesound.org/people/allrealsound/sounds/161705/
+title: Rain from inside.wav by allrealsound
+author: allrealsound
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/161/161705_1116512-hq.ogg

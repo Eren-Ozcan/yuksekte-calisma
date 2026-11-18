@@ -1,0 +1,5 @@
+url: https://freesound.org/people/xkeril/sounds/669486/
+title: Rain on window (interior) by xkeril
+author: xkeril
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/669/669486_13504080-hq.ogg

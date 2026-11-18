@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Fission9/sounds/534023/
+title: Thunderclap by Fission9
+author: Fission9
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/534/534023_9395330-hq.ogg

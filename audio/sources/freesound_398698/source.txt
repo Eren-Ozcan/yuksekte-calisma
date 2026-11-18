@@ -1,0 +1,5 @@
+url: https://freesound.org/people/bbrocer/sounds/398698/
+title: Slow Pebble Tumble.wav by bbrocer
+author: bbrocer
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/398/398698_4297074-hq.ogg

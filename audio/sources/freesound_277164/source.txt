@@ -1,0 +1,5 @@
+url: https://freesound.org/people/LampEight/sounds/277164/
+title: Shed Creaks by LampEight
+author: LampEight
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/277/277164_706234-hq.ogg

@@ -1,0 +1,5 @@
+url: https://freesound.org/people/michorvath/sounds/273150/
+title: Heart Beating by michorvath
+author: michorvath
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/273/273150_3094998-hq.ogg

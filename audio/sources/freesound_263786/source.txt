@@ -1,0 +1,5 @@
+url: https://freesound.org/people/steaq/sounds/263786/
+title: Seagull single call by steaq
+author: steaq
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/263/263786_1474204-hq.ogg

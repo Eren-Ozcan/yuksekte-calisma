@@ -1,0 +1,5 @@
+url: https://freesound.org/people/DBlover/sounds/405601/
+title: Howling Wind Ambience by DBlover
+author: DBlover
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/405/405601_7846219-hq.ogg

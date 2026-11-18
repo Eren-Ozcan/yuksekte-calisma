@@ -1,0 +1,5 @@
+url: https://freesound.org/people/IENBA/sounds/701647/
+title: Fabric Flapping by IENBA
+author: IENBA
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/701/701647_9616576-hq.ogg

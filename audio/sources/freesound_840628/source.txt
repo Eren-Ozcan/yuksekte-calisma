@@ -1,0 +1,5 @@
+url: https://freesound.org/people/loganzsound/sounds/840628/
+title: Closeup Thunder Strike 01 by loganzsound
+author: loganzsound
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/840/840628_16682330-hq.ogg

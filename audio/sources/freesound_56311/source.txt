@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Q.K./sounds/56311/
+title: Rain_06.wav by Q.K.
+author: Q.K.
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/56/56311_91374-hq.ogg

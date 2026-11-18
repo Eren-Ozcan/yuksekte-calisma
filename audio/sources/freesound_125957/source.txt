@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Ryding/sounds/125957/
+title: Opening a creaking door by Ryding
+author: Ryding
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/125/125957_981397-hq.ogg

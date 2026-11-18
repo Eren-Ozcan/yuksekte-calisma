@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Elfman-Rox/sounds/238555/
+title: Bird flapping wings by Elfman-Rox
+author: Elfman-Rox
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/238/238555_1641349-hq.ogg

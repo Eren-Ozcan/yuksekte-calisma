@@ -1,0 +1,5 @@
+url: https://freesound.org/people/patobottos/sounds/369017/
+title: Heartbeats 61.wav by patobottos
+author: patobottos
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/369/369017_881494-hq.ogg

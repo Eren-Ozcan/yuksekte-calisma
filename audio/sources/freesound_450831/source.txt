@@ -1,0 +1,5 @@
+url: https://freesound.org/people/kyles/sounds/450831/
+title: flag plastic garbage bag flap quick in wind2.wav by kyles
+author: kyles
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/450/450831_612689-hq.ogg

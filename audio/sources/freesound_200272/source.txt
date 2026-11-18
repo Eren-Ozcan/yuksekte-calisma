@@ -1,0 +1,5 @@
+url: https://freesound.org/people/jmbphilmes/sounds/200272/
+title: Rain heavy 2 (rural) by jmbphilmes
+author: jmbphilmes
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/200/200272_2322692-hq.ogg

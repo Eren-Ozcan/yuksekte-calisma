@@ -1,0 +1,5 @@
+url: https://freesound.org/people/freezound5/sounds/141440/
+title: rain on a tarp.mp3 by freezound5
+author: freezound5
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/141/141440_2505277-hq.ogg

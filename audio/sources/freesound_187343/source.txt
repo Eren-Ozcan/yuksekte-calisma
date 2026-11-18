@@ -1,0 +1,5 @@
+url: https://freesound.org/people/baidonovan/sounds/187343/
+title: Rubber Shoe Squeak.wav by baidonovan
+author: baidonovan
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/187/187343_3297044-hq.ogg

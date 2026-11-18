@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Breviceps/sounds/462862/
+title: Passing Car (Wet road) by Breviceps
+author: Breviceps
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/462/462862_9159316-hq.ogg

@@ -1,0 +1,5 @@
+url: https://freesound.org/people/crashoverride6/sounds/146932/
+title: Wind Gust by crashoverride6
+author: crashoverride6
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/146/146932_1274078-hq.ogg

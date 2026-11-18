@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Hupguy/sounds/138251/
+title: Car Pass_Wet Road.wav by Hupguy
+author: Hupguy
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/138/138251_2531318-hq.ogg

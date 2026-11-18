@@ -1,0 +1,5 @@
+url: https://freesound.org/people/claymorexx/sounds/472098/
+title: 05-deslizar2.wav by claymorexx
+author: claymorexx
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/472/472098_8354899-hq.ogg

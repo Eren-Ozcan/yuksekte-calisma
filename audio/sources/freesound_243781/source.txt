@@ -1,0 +1,5 @@
+url: https://freesound.org/people/bastipictures/sounds/243781/
+title: rain against window 2 by bastipictures
+author: bastipictures
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/243/243781_997601-hq.ogg

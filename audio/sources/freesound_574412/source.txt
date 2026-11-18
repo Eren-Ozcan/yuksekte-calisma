@@ -1,0 +1,5 @@
+url: https://freesound.org/people/TRP/sounds/574412/
+title: Thunder big crack explosive close ms 77mel 190903.flac by TRP
+author: TRP
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/574/574412_97550-hq.ogg

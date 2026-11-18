@@ -1,0 +1,5 @@
+url: https://freesound.org/people/MeanRaccoon/sounds/844745/
+title: rubber squeaking on wooden with some cloth noise by MeanRaccoon
+author: MeanRaccoon
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/844/844745_10956972-hq.ogg

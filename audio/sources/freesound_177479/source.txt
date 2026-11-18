@@ -1,0 +1,5 @@
+url: https://freesound.org/people/unfa/sounds/177479/
+title: Slowly Raining Loop by unfa
+author: unfa
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/177/177479_1038806-hq.ogg

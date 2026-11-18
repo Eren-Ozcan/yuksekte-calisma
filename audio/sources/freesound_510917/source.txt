@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Lydmakeren/sounds/510917/
+title: Seagulls_short.wav by Lydmakeren
+author: Lydmakeren
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/510/510917_11157357-hq.ogg

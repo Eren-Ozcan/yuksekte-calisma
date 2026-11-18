@@ -1,0 +1,5 @@
+url: https://freesound.org/people/neilraouf/sounds/434302/
+title: traffic passing by (48khz/24bit) by neilraouf
+author: neilraouf
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/434/434302_2639035-hq.ogg

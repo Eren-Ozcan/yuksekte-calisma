@@ -1,0 +1,5 @@
+url: https://freesound.org/people/FALL-E/sounds/697432/
+title: Heavy Whoosh, Swoosh, Low, sfx, effect by FALL-E
+author: FALL-E
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/697/697432_15101941-hq.ogg

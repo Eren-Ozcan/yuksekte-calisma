@@ -1,0 +1,5 @@
+url: https://freesound.org/people/florianreichelt/sounds/683101/
+title: quick woosh by florianreichelt
+author: florianreichelt
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/683/683101_6253486-hq.ogg

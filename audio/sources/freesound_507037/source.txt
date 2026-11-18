@@ -1,0 +1,5 @@
+url: https://freesound.org/people/v_hazard/sounds/507037/
+title: Roomtone Bedroom.wav by v_hazard
+author: v_hazard
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/507/507037_5435872-hq.ogg

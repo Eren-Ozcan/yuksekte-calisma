@@ -1,0 +1,5 @@
+url: https://freesound.org/people/audible-edge/sounds/78377/
+title: AE0094 Vehicles passing in the rain 07-27-2009.flac by audible-edge
+author: audible-edge
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/78/78377_995351-hq.ogg

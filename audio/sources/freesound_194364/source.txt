@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Dave%20Welsh/sounds/194364/
+title: Thunder Clap OWB KY 441x16.wav by Dave Welsh
+author: Dave%20Welsh
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/194/194364_1985044-hq.ogg

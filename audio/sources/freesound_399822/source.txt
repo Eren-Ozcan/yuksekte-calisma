@@ -1,0 +1,5 @@
+url: https://freesound.org/people/BonnyOrbit/sounds/399822/
+title: Cars passing in a rainy street.WAV by BonnyOrbit
+author: BonnyOrbit
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/399/399822_5902878-hq.ogg

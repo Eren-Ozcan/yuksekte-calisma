@@ -1,0 +1,5 @@
+url: https://freesound.org/people/kyles/sounds/454072/
+title: loop smooth muffled rushing air tone skyline traffic distant wind trees forest.flac by kyles
+author: kyles
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/454/454072_612689-hq.ogg

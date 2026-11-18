@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Soojay/sounds/462462/
+title: Seagulls / gaviotas clean wildtrack.WAV by Soojay
+author: Soojay
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/462/462462_2752236-hq.ogg

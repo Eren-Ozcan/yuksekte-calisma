@@ -1,0 +1,5 @@
+url: https://freesound.org/people/klau78/sounds/648786/
+title: Cars and trucks passing by on a wet road by klau78
+author: klau78
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/648/648786_12184473-hq.ogg

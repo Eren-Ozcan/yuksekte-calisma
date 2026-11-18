@@ -1,0 +1,5 @@
+url: https://freesound.org/people/Mullumbimby/sounds/385283/
+title: Horn_Doppler_01.wav by Mullumbimby
+author: Mullumbimby
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/385/385283_6394480-hq.ogg

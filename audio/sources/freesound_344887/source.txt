@@ -1,0 +1,5 @@
+url: https://freesound.org/people/lextrack/sounds/344887/
+title: Strong wind by lextrack
+author: lextrack
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/344/344887_4930786-hq.ogg

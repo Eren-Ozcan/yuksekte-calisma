@@ -1,0 +1,5 @@
+url: https://freesound.org/people/soundrecorder7/sounds/167034/
+title: Light Rain by soundrecorder7
+author: soundrecorder7
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/167/167034_2328971-hq.ogg

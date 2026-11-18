@@ -1,0 +1,5 @@
+url: https://freesound.org/people/SamsterBirdies/sounds/584267/
+title: Rain on wood by SamsterBirdies
+author: SamsterBirdies
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/584/584267_5487341-hq.ogg

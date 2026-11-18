@@ -1,0 +1,5 @@
+url: https://freesound.org/people/audioninja001/sounds/467014/
+title: Wood-break-stress.wav by audioninja001
+author: audioninja001
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/467/467014_2699264-hq.ogg

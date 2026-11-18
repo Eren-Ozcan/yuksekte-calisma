@@ -1,0 +1,5 @@
+url: https://freesound.org/people/EricsSoundschmiede/sounds/668606/
+title: stone_rock_mono_falling.wav by EricsSoundschmiede
+author: EricsSoundschmiede
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/668/668606_1106446-hq.ogg

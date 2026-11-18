@@ -1,0 +1,5 @@
+url: https://freesound.org/people/cognito%20perceptu/sounds/20108/
+title: air over mic.wav by cognito perceptu
+author: cognito%20perceptu
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/20/20108_57789-hq.ogg

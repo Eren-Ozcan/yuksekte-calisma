@@ -1,0 +1,5 @@
+url: https://freesound.org/people/ChemiCatz/sounds/267899/
+title: air_rush.wav by ChemiCatz
+author: ChemiCatz
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/267/267899_59530-hq.ogg

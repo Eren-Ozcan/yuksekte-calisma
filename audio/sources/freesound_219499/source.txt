@@ -1,0 +1,5 @@
+url: https://freesound.org/people/JarredGibb/sounds/219499/
+title: Door - Creak.wav by JarredGibb
+author: JarredGibb
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/219/219499_4056007-hq.ogg

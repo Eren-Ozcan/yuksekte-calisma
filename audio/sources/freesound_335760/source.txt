@@ -1,0 +1,5 @@
+url: https://freesound.org/people/j1987/sounds/335760/
+title: wet_rubber_footsteps.wav by j1987
+author: j1987
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/335/335760_367313-hq.ogg

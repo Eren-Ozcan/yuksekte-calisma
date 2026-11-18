@@ -1,0 +1,5 @@
+url: https://freesound.org/people/iwanPlays/sounds/567249/
+title: Bricks/Stones/Rocks/Gravel Falling by iwanPlays
+author: iwanPlays
+licence: CC0 1.0 (checked on page)
+file: high-quality OGG preview https://cdn.freesound.org/previews/567/567249_7108319-hq.ogg
