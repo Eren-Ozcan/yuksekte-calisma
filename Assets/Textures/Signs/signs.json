@@ -1,0 +1,184 @@
+{
+ "signs": [
+  {
+   "word": "ECZANE",
+   "file": "sign_00.png",
+   "board": "FFFFFF",
+   "accent": "B3261E"
+  },
+  {
+   "word": "ECZANE",
+   "file": "sign_01.png",
+   "board": "FFFFFF",
+   "accent": "B3261E"
+  },
+  {
+   "word": "ECZANE",
+   "file": "sign_02.png",
+   "board": "FFFFFF",
+   "accent": "B3261E"
+  },
+  {
+   "word": "MARKET",
+   "file": "sign_03.png",
+   "board": "6B2D7A",
+   "accent": ""
+  },
+  {
+   "word": "MARKET",
+   "file": "sign_04.png",
+   "board": "1A1A1A",
+   "accent": ""
+  },
+  {
+   "word": "MARKET",
+   "file": "sign_05.png",
+   "board": "0E7C86",
+   "accent": "FFFFFF"
+  },
+  {
+   "word": "BAKKAL",
+   "file": "sign_06.png",
+   "board": "1F4E9A",
+   "accent": "F2C230"
+  },
+  {
+   "word": "BAKKAL",
+   "file": "sign_07.png",
+   "board": "1E6B3A",
+   "accent": ""
+  },
+  {
+   "word": "FIRIN",
+   "file": "sign_08.png",
+   "board": "F07F1E",
+   "accent": ""
+  },
+  {
+   "word": "FIRIN",
+   "file": "sign_09.png",
+   "board": "F4F1E8",
+   "accent": "B3261E"
+  },
+  {
+   "word": "KUAFÖR",
+   "file": "sign_10.png",
+   "board": "F4F1E8",
+   "accent": "B3261E"
+  },
+  {
+   "word": "KUAFÖR",
+   "file": "sign_11.png",
+   "board": "F4F1E8",
+   "accent": "B3261E"
+  },
+  {
+   "word": "BERBER",
+   "file": "sign_12.png",
+   "board": "6B2D7A",
+   "accent": ""
+  },
+  {
+   "word": "BERBER",
+   "file": "sign_13.png",
+   "board": "FFFFFF",
+   "accent": "B3261E"
+  },
+  {
+   "word": "EMLAK",
+   "file": "sign_14.png",
+   "board": "1F4E9A",
+   "accent": "F2C230"
+  },
+  {
+   "word": "EMLAK",
+   "file": "sign_15.png",
+   "board": "B3261E",
+   "accent": ""
+  },
+  {
+   "word": "BÜFE",
+   "file": "sign_16.png",
+   "board": "FFFFFF",
+   "accent": "B3261E"
+  },
+  {
+   "word": "BÜFE",
+   "file": "sign_17.png",
+   "board": "1F4E9A",
+   "accent": "F2C230"
+  },
+  {
+   "word": "TERZİ",
+   "file": "sign_18.png",
+   "board": "1F4E9A",
+   "accent": "F2C230"
+  },
+  {
+   "word": "NALBUR",
+   "file": "sign_19.png",
+   "board": "8B1E2D",
+   "accent": ""
+  },
+  {
+   "word": "KIRTASİYE",
+   "file": "sign_20.png",
+   "board": "B3261E",
+   "accent": ""
+  },
+  {
+   "word": "KASAP",
+   "file": "sign_21.png",
+   "board": "FFFFFF",
+   "accent": "1F4E9A"
+  },
+  {
+   "word": "KASAP",
+   "file": "sign_22.png",
+   "board": "FFFFFF",
+   "accent": "1F4E9A"
+  },
+  {
+   "word": "LOKANTA",
+   "file": "sign_23.png",
+   "board": "F2C230",
+   "accent": "B3261E"
+  },
+  {
+   "word": "LOKANTA",
+   "file": "sign_24.png",
+   "board": "1F4E9A",
+   "accent": "F2C230"
+  },
+  {
+   "word": "PASTANE",
+   "file": "sign_25.png",
+   "board": "F07F1E",
+   "accent": ""
+  },
+  {
+   "word": "ÇİÇEKÇİ",
+   "file": "sign_26.png",
+   "board": "F07F1E",
+   "accent": ""
+  },
+  {
+   "word": "OPTİK",
+   "file": "sign_27.png",
+   "board": "1A1A1A",
+   "accent": ""
+  },
+  {
+   "word": "TELEFONCU",
+   "file": "sign_28.png",
+   "board": "1A1A1A",
+   "accent": ""
+  },
+  {
+   "word": "SİGORTA",
+   "file": "sign_29.png",
+   "board": "1F4E9A",
+   "accent": "F2C230"
+  }
+ ]
+}
