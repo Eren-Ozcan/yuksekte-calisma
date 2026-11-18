@@ -1,0 +1,59 @@
+# Unity generated
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.suo
+*.user
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Build output
+*.apk
+*.aab
+*.unitypackage
+crashlytics-buildid.txt
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local Claude settings
+.claude/settings.local.json
+
+# The 192 kHz source narration (188 MB) stays out of git; the 48 kHz copy used by the film is in Assets/Audio.
+/audio/narration_full_mix.aif
+# Audio work files (stems, staging renders): regenerable from audio/sources and the Tools scripts.
+/audio/staging/
+/audio/separated/
+
+# Local copies and backups made before risky edits (not history; git is the history from 2026-12-16)
+/Backups/
+
+# Tool caches and scratch
+__pycache__/
+*.pyc
+*.blend1
+/.utmp/
+/.playwright-mcp/
+
+# Meta Immersive Debugger dev-agent settings hold a local access token (recreated by the SDK when missing)
+/Assets/Resources/DevAgentSettings.asset
+/Assets/Resources/DevAgentSettings.asset.meta
