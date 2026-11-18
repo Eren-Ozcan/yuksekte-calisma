@@ -1,0 +1,677 @@
+// Edit mode acceptance checks of slice 2, part B (docs/INTERACTION_PLAN.md, "Build contract, slice 2", "What the tests
+// must show (part B)"), written from the contract's text by someone who did not write the code: the thumbsticks' walk
+// and turn and the limits (point 1), the transparent walls under real walking (2), the two steps and the backward limit
+// after `one_more` (3), the start placement (5). Point 4 (a whole run: no rig movement but walk, turn, drop and slip)
+// needs the film's frame loop and cues and is in the play mode suite (Slice2FilmTests).
+// A film is built around the controls but never started by Unity: FilmDirector.StartRun and GoIdle are called by hand,
+// the clock is moved with AdvanceTo or Tick, WalkControls.Step(dt, move, turn) gets the stick values. Real walking is
+// the head transform moved in the room.
+// The plank frame of the fixture: the start spot 0.6 m before the slab edge at the origin, facing +z, so a head's
+// s is its world z and its d its world x. Expected values are the contract's numbers written out here, never read back
+// from the settings or the code under test.
+using System.Collections.Generic;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+public class Slice2WalkTests
+{
+    const float Dt = 1f / 72f;
+    const float EyeHeight = 1.65f;
+
+    // B1
+    const float SlabSpeed = 0.6f, PlankSpeed = 0.35f, DeadZone = 0.2f, MaxEase = 0.2f;
+    const float SnapAngle = 30f, SnapFlick = 0.7f, SnapRearm = 0.3f, SmoothTurnRate = 60f;
+    // B2
+    const float ForwardAtStart = 0.1f, ForwardFromStepOn = 1.0f, ForwardFromOneMore = 2.0f;
+    const float Backward = -1.5f, BackwardAfterOneMore = 0.6f, SideSlab = 0.75f, SidePlank = 0.35f;
+    // B3
+    const float WallShowDistance = 0.25f, WallOpacityAt = 0.5f, WallOpacityPast = 0.8f, WallHeight = 2.5f;
+    /// <summary>"About 50 %" and "about 80 %": read as +-5 points.</summary>
+    const float About = 0.05f;
+    // B4, B5
+    const float StepOnS = 0.3f, OneMoreS = 1.2f, StartS = -0.6f;
+
+    /// <summary>Speeds: +-0.01 m/s (float through the rig's transforms and the frame quantisation of the ease).</summary>
+    const float SpeedTolerance = 0.01f;
+    /// <summary>Positions at a limit or a placement: 1 mm (float through the rig's transforms).</summary>
+    const float Exact = 1e-3f;
+
+    readonly List<Object> created = new List<Object>();
+    PrototypeSettings settings;
+    CueTable table;
+    CueTimeline timeline;
+    GuidedActions guided;
+    ComfortVignette vignette;
+    RigPlacement placement;
+    ViewFader fader;
+    FilmDirector director;
+    WalkControls walk;
+    HintDisplay hint;
+    Transform rig, head, startSpot, plankStart;
+
+    [SetUp]
+    public void SetUp()
+    {
+        settings = ScriptableObject.CreateInstance<PrototypeSettings>();
+        created.Add(settings);
+        table = CueTable.CreateDefault();
+        created.Add(table);
+
+        startSpot = Spot("StartSpot", new Vector3(0f, 0f, StartS));
+        plankStart = Spot("PlankStart", Vector3.zero);
+        // The room: the rig stands anywhere and turned, the head somewhere in it.
+        rig = new GameObject("Rig").transform;
+        created.Add(rig.gameObject);
+        rig.SetPositionAndRotation(new Vector3(3f, 0f, 2f), Quaternion.Euler(0f, 40f, 0f));
+        head = new GameObject("Head").transform;
+        head.SetParent(rig, false);
+        head.localPosition = new Vector3(0.2f, EyeHeight, -0.3f);
+
+        timeline = Make<CueTimeline>("Timeline");
+        timeline.Table = table;
+        guided = Make<GuidedActions>("GuidedActions");
+        guided.Head = head;
+        guided.Rig = rig;
+        guided.Settings = settings;
+        vignette = Make<ComfortVignette>("Vignette");
+        SetPrivate(vignette, "settings", settings);
+        placement = Make<RigPlacement>("Placement");
+        SetPrivate(placement, "settings", settings);
+        SetPrivate(placement, "rig", rig);
+        SetPrivate(placement, "startSpot", startSpot);
+        SetPrivate(placement, "head", head);
+        SetPrivate(placement, "vignette", vignette);
+        fader = Make<ViewFader>("Fader");
+        director = Make<FilmDirector>("Director");
+        SetPrivate(director, "settings", settings);
+        SetPrivate(director, "timeline", timeline);
+        SetPrivate(director, "placement", placement);
+        SetPrivate(director, "head", head);
+        SetPrivate(director, "fader", fader);
+        director.Actions = guided;
+        walk = Make<WalkControls>("WalkControls");
+        walk.Settings = settings;
+        walk.Director = director;
+        walk.Placement = placement;
+        hint = Make<HintDisplay>("HintDisplay");
+        hint.Actions = guided;
+        hint.Settings = settings;
+        hint.Head = head;
+        hint.PlankStart = plankStart;
+        director.GoIdle();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        foreach (var o in created)
+        {
+            if (o != null) Object.DestroyImmediate(o);
+        }
+        created.Clear();
+    }
+
+    // ---- The stand-in film ----
+
+    T Make<T>(string name) where T : Component
+    {
+        var go = new GameObject(name);
+        created.Add(go);
+        return go.AddComponent<T>();
+    }
+
+    Transform Spot(string name, Vector3 at)
+    {
+        var go = new GameObject(name);
+        created.Add(go);
+        go.transform.position = at;
+        return go.transform;
+    }
+
+    static void SetPrivate(object target, string field, object value)
+    {
+        var f = target.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.IsNotNull(f, $"{target.GetType().Name}.{field}");
+        f.SetValue(target, value);
+    }
+
+    float Cue(string name) => table.TimeOf(name);
+
+    GuidedAction Get(string cue)
+    {
+        var action = guided.Find(cue);
+        Assert.IsNotNull(action, $"the table has an action that opens at `{cue}`");
+        return action;
+    }
+
+    /// <summary>The head's s and d in the fixture's plank frame.</summary>
+    float S => head.position.z;
+    float D => head.position.x;
+
+    static Vector3 Level(Vector3 v) => new Vector3(v.x, 0f, v.z);
+
+    float HeadYaw() => Vector3.SignedAngle(Vector3.forward, Level(head.forward), Vector3.up);
+
+    void StartRun()
+    {
+        director.StartRun();
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current, "the run started");
+        Assert.IsTrue(director.WalkMode, "B1: VoiceWaits is walk mode");
+        Assert.IsTrue(walk.Active, "the sticks work in a running walk-mode run");
+    }
+
+    /// <summary>The head turned in the world to this yaw, pitched down this much (degrees), no roll.</summary>
+    void Face(float yawDegrees, float pitchDown = 0f) => head.rotation = Quaternion.Euler(pitchDown, yawDegrees, 0f);
+
+    /// <summary>Real walking: the head moved to (s, d) at eye height above the slab.</summary>
+    void PutHead(float s, float d) => head.position = new Vector3(d, EyeHeight, s);
+
+    /// <summary>One frame of the sticks, then the detection (so a step counts in the frame the head gets there).</summary>
+    void Step(Vector2 move, Vector2 turn)
+    {
+        walk.Step(Dt, move, turn);
+        guided.Step(Dt);
+    }
+
+    /// <summary>The stick held for the given time; the head's position after each frame (index 0: before).</summary>
+    List<Vector3> Walk(Vector2 move, float seconds)
+    {
+        var path = new List<Vector3> { head.position };
+        int frames = Mathf.RoundToInt(seconds / Dt);
+        for (int i = 0; i < frames; i++)
+        {
+            Step(move, Vector2.zero);
+            path.Add(head.position);
+        }
+        return path;
+    }
+
+    void Turn(float x, int frames)
+    {
+        for (int i = 0; i < frames; i++) Step(Vector2.zero, new Vector2(x, 0f));
+    }
+
+    static float LevelSpeed(List<Vector3> path, int from, int to) => Level(path[to] - path[from]).magnitude / ((to - from) * Dt);
+
+    /// <summary>The clock moved on to the given film time; every wait on the way is ended by the trainer.</summary>
+    void ClockTo(float filmTime)
+    {
+        int guard = 0;
+        while (timeline.Time < filmTime - 1e-4f)
+        {
+            if (guard++ > 100) Assert.Fail($"the clock never reached {filmTime:0.00} s: it stands at {timeline.Time:0.00} s");
+            timeline.AdvanceTo(filmTime);
+            if (!timeline.Holding) continue;
+            Assert.IsTrue(guided.CompleteHeldAsAssisted(), $"the trainer ends the wait at {timeline.Time:0.00} s");
+            timeline.Tick(0f);
+        }
+    }
+
+    /// <summary>One whole frame: sticks, clock, detection, hint.</summary>
+    void FilmFrame(Vector2 move)
+    {
+        walk.Step(Dt, move, Vector2.zero);
+        timeline.Tick(Dt);
+        guided.Step(Dt);
+        hint.Step(Dt);
+    }
+
+    // ---- Point 5: the start placement ----
+
+    [TestCase(0f, 0f, 0f, 0f)]
+    [TestCase(1.2f, -0.7f, 135f, 0f)]
+    [TestCase(-2.5f, 3.1f, -60f, 0f)]
+    [TestCase(0.4f, 0.9f, 200f, 55f)]
+    [TestCase(-0.8f, -1.6f, 80f, -25f)]
+    public void TheStartPlacement_PutsTheHeadAtSMinus0point6D0_LookingAlongThePlank_WhateverItsRoomPositionAndYaw(float x, float z, float yaw, float pitchDown)
+    {
+        head.localPosition = new Vector3(x, EyeHeight, z);
+        head.localRotation = Quaternion.Euler(pitchDown, yaw, 0f);
+        director.StartRun();
+        Assert.AreEqual(1f, fader.FilmLevel, 1e-4f, "B5: placed while the view is black");
+        Assert.AreEqual(StartS, S, Exact, "B5: the head on the start spot, s = -0.6");
+        Assert.AreEqual(0f, D, Exact, "B5: d = 0");
+        Assert.Less(Vector3.Angle(Level(head.forward), Vector3.forward), 0.5f, "B5: the head's yaw looks along the plank");
+    }
+
+    [Test]
+    public void GoingIdle_ClearsTheWalkAndTurn_InTheBlack_AndTheNextStartPlacesTheHeadAgain()
+    {
+        StartRun();
+        Face(0f);
+        Walk(new Vector2(0.5f, 1f), 0.6f);
+        Turn(1f, 3);
+        Turn(0f, 3);
+        Assert.Greater(placement.Walk.magnitude, 0.1f, "test: the stick walked");
+        Assert.AreEqual(SnapAngle, placement.Turn, 0.01f, "test: the stick turned");
+
+        director.GoIdle();
+        Assert.AreEqual(1f, fader.FilmLevel, 1e-4f, "Idle is black");
+        Assert.AreEqual(0f, placement.Walk.magnitude, 1e-6f, "B1: the walk offset is reset at Idle");
+        Assert.AreEqual(0f, placement.Turn, 1e-6f, "B1: the turn offset is reset at Idle");
+        Assert.AreEqual(0f, placement.TurnShift.magnitude, 1e-6f, "and what the turn shifted");
+
+        head.localPosition = new Vector3(1f, EyeHeight, 1.4f);
+        head.localRotation = Quaternion.Euler(0f, 70f, 0f);
+        director.StartRun();
+        Assert.AreEqual(StartS, S, Exact, "the next run starts at s = -0.6");
+        Assert.AreEqual(0f, D, Exact, "and d = 0");
+        Assert.Less(Vector3.Angle(Level(head.forward), Vector3.forward), 0.5f, "looking along the plank");
+    }
+
+    // ---- Point 1: the left stick ----
+
+    [Test]
+    public void TheLeftStick_WalksAlongTheHeadsLevelForwardAndRight_At0point6mPerSecondOnTheSlab()
+    {
+        StartRun();
+        // Looking 30 degrees off the plank and 20 degrees down: the walk goes along the level part of the gaze.
+        Face(30f, 20f);
+        float eyeY = head.position.y;
+        var path = Walk(new Vector2(0f, 1f), 1f);
+        Assert.Less(S, ForwardAtStart - 0.05f, "test: the walk stayed clear of the forward limit");
+        Assert.Less(D, SideSlab - 0.05f, "test: and of the side limit");
+        // The ease is over by 0.2 s: full speed from 0.25 s to 0.75 s.
+        Assert.AreEqual(SlabSpeed, LevelSpeed(path, 18, 54), SpeedTolerance, "B1: 0.6 m/s at full tilt on the slab");
+        for (int i = 1; i < path.Count; i++)
+        {
+            if (LevelSpeed(path, i - 1, i) > SlabSpeed + SpeedTolerance) Assert.Fail($"frame {i}: {LevelSpeed(path, i - 1, i):0.000} m/s, over 0.6 m/s");
+        }
+        Assert.Less(Vector3.Angle(Level(path[54] - path[18]), Level(head.forward)), 1f, "B1: along the head's horizontal forward");
+        Assert.AreEqual(eyeY, head.position.y, 1e-5f, "B1: horizontal: the eye height does not change");
+
+        Walk(Vector2.zero, 0.4f);
+        var side = Walk(new Vector2(1f, 0f), 0.6f);
+        Assert.Less(D, SideSlab - 0.05f, "test: clear of the side limit");
+        Assert.Less(Vector3.Angle(Level(side[36] - side[18]), Level(head.right)), 1f, "B1: the stick to the right walks to the head's right");
+        Assert.AreEqual(SlabSpeed, LevelSpeed(side, 18, 36), SpeedTolerance, "at the same speed");
+    }
+
+    [Test]
+    public void TheLeftStick_WalksAt0point35mPerSecondOnceTheHeadIsPastTheSlabEdge()
+    {
+        StartRun();
+        ClockTo(Cue("step_on") + 0.1f);
+        Face(0f);
+        PutHead(0.05f, 0f);
+        var path = Walk(new Vector2(0f, 1f), 1.5f);
+        Assert.Less(S, ForwardFromStepOn - 0.05f, "test: clear of the forward limit");
+        Assert.AreEqual(PlankSpeed, LevelSpeed(path, 18, 90), SpeedTolerance, "B1: 0.35 m/s once s > 0");
+        for (int i = 1; i < path.Count; i++)
+        {
+            if (LevelSpeed(path, i - 1, i) > PlankSpeed + SpeedTolerance) Assert.Fail($"frame {i}: {LevelSpeed(path, i - 1, i):0.000} m/s past the edge, over 0.35 m/s");
+        }
+    }
+
+    [Test]
+    public void TheLeftStick_HasADeadZoneOf0point2()
+    {
+        StartRun();
+        Face(0f);
+        Vector3 from = head.position;
+        Walk(new Vector2(0f, DeadZone - 0.01f), 1f);
+        Walk(new Vector2(0.14f, 0.14f), 1f);
+        Assert.Less(Vector3.Distance(from, head.position), 1e-4f, "B1: the stick inside the 0.2 dead zone does not walk");
+        Walk(new Vector2(0f, DeadZone + 0.05f), 1f);
+        Assert.Greater(Vector3.Distance(from, head.position), 1e-3f, "just outside it, it walks");
+    }
+
+    [Test]
+    public void TheStickWalk_ReachesSpeedAndStops_WithinTwoTenthsOfASecond()
+    {
+        StartRun();
+        Face(0f);
+        int ease = Mathf.CeilToInt(MaxEase / Dt);
+        var go = Walk(new Vector2(0f, 1f), 0.5f);
+        // Tolerance: one frame after 0.2 s.
+        Assert.GreaterOrEqual(LevelSpeed(go, ease + 1, ease + 2), SlabSpeed - SpeedTolerance, "B1: full speed within 0.2 s");
+        var stop = Walk(Vector2.zero, 0.5f);
+        Assert.Less(Level(stop[ease + 2] - stop[ease + 1]).magnitude, 1e-5f, "B1: stopped within 0.2 s of letting go");
+        Assert.Less(Level(stop[stop.Count - 1] - stop[ease + 1]).magnitude, 1e-5f, "and stays stopped");
+    }
+
+    [Test]
+    public void TheComfortVignette_NarrowsWhileTheStickWalksTheTrainee()
+    {
+        StartRun();
+        Face(0f);
+        Walk(Vector2.zero, 0.1f);
+        Assert.IsFalse(vignette.Moving, "open while nothing moves the trainee");
+        Walk(new Vector2(0f, 1f), 0.3f);
+        Assert.IsTrue(vignette.Moving, "B1: narrowed while the stick walks the trainee");
+        Walk(Vector2.zero, 0.4f);
+        Assert.IsFalse(vignette.Moving, "open again once the stick walk has stopped");
+    }
+
+    [TestCase("forward from the start")]
+    [TestCase("forward from step_on")]
+    [TestCase("forward from one_more")]
+    [TestCase("backward")]
+    [TestCase("right on the slab")]
+    [TestCase("left on the slab")]
+    [TestCase("right on the plank")]
+    [TestCase("left on the plank")]
+    public void TheStick_StopsAtTheLimit_AndNeverPassesIt(string which)
+    {
+        StartRun();
+        Face(0f);
+        Vector2 move;
+        bool alongS;
+        float limit;
+        switch (which)
+        {
+            case "forward from the start": move = new Vector2(0f, 1f); alongS = true; limit = ForwardAtStart; break;
+            case "forward from step_on":
+                ClockTo(Cue("step_on") + 0.1f);
+                move = new Vector2(0f, 1f); alongS = true; limit = ForwardFromStepOn; break;
+            case "forward from one_more":
+                ClockTo(Cue("step_on") + 0.1f);
+                PutHead(ForwardFromStepOn, 0f);
+                ClockTo(Cue("one_more") + 0.1f);
+                move = new Vector2(0f, 1f); alongS = true; limit = ForwardFromOneMore; break;
+            case "backward": move = new Vector2(0f, -1f); alongS = true; limit = Backward; break;
+            case "right on the slab": move = new Vector2(1f, 0f); alongS = false; limit = SideSlab; break;
+            case "left on the slab": move = new Vector2(-1f, 0f); alongS = false; limit = -SideSlab; break;
+            case "right on the plank":
+                ClockTo(Cue("step_on") + 0.1f);
+                PutHead(0.5f, 0f);
+                move = new Vector2(1f, 0f); alongS = false; limit = SidePlank; break;
+            case "left on the plank":
+                ClockTo(Cue("step_on") + 0.1f);
+                PutHead(0.5f, 0f);
+                move = new Vector2(-1f, 0f); alongS = false; limit = -SidePlank; break;
+            default: Assert.Fail(which); return;
+        }
+        bool upper = limit > (alongS ? S : D);
+        float most = alongS ? S : D;
+        int frames = Mathf.RoundToInt(6f / Dt);
+        for (int i = 0; i < frames; i++)
+        {
+            Step(move, Vector2.zero);
+            float now = alongS ? S : D;
+            most = upper ? Mathf.Max(most, now) : Mathf.Min(most, now);
+        }
+        if (upper) Assert.LessOrEqual(most, limit + Exact, $"B2: {which}: the stick never takes the head past {limit} m");
+        else Assert.GreaterOrEqual(most, limit - Exact, $"B2: {which}: the stick never takes the head past {limit} m");
+        Assert.AreEqual(limit, alongS ? S : D, Exact, $"B1: {which}: the walk stops at the limit");
+    }
+
+    // ---- Point 1: the right stick ----
+
+    [Test]
+    public void TheRightStick_SnapsThirtyDegreesPerFlick_AboutTheHead_AndOnlyAgainOnceReArmed()
+    {
+        StartRun();
+        Face(0f);
+        Vector3 at = head.position;
+        float start = HeadYaw();
+        float Turned() => Mathf.DeltaAngle(start, HeadYaw());
+
+        Turn(1f, 20);
+        Assert.AreEqual(SnapAngle, Turned(), 0.01f, "B1: one flick to the right turns 30 degrees to the right, once");
+        Turn(0.5f, 20);
+        Assert.AreEqual(SnapAngle, Turned(), 0.01f, "the stick between 0.3 and 0.7: nothing more");
+        Turn(1f, 20);
+        Assert.AreEqual(SnapAngle, Turned(), 0.01f, "not re-armed (never back under 0.3): no second turn");
+        Turn(SnapRearm - 0.05f, 2);
+        Turn(SnapFlick - 0.05f, 10);
+        Assert.AreEqual(SnapAngle, Turned(), 0.01f, "re-armed, but 0.65 is not a flick past 0.7");
+        Turn(SnapFlick + 0.05f, 10);
+        Assert.AreEqual(2f * SnapAngle, Turned(), 0.01f, "past 0.7 after re-arming: 30 degrees more");
+        Turn(0f, 2);
+        Turn(-1f, 10);
+        Assert.AreEqual(SnapAngle, Turned(), 0.01f, "a flick to the left turns 30 degrees back");
+        Assert.AreEqual(0f, Level(head.position - at).magnitude, 1e-4f, "B1: the rig turns about the head's vertical axis: the head stays put");
+        Assert.AreEqual(at.y, head.position.y, 1e-5f, "at the same height");
+    }
+
+    [Test]
+    public void SmoothTurn_TurnsAt60DegreesPerSecond()
+    {
+        settings.smoothTurn = true;
+        StartRun();
+        Face(0f);
+        Vector3 at = head.position;
+        float start = HeadYaw();
+        Turn(1f, 72);
+        // Tolerance: 1.5 degrees (a frame is 0.83 degrees at 60 degrees per second).
+        Assert.AreEqual(SmoothTurnRate, Mathf.DeltaAngle(start, HeadYaw()), 1.5f, "B1: smoothTurn turns at 60 degrees per second");
+        float after = HeadYaw();
+        Turn(0f, 10);
+        Assert.AreEqual(after, HeadYaw(), 0.01f, "and stops with the stick");
+        Assert.AreEqual(0f, Level(head.position - at).magnitude, 1e-4f, "about the head");
+    }
+
+    // ---- Point 2: the transparent walls under real walking ----
+
+    void AssertHidden(WallId id, string what)
+    {
+        Assert.Less(walk.Opacity(id), 1e-3f, $"{what}: {id} opacity");
+        var r = walk.Wall(id);
+        if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) return;
+        var block = new MaterialPropertyBlock();
+        r.GetPropertyBlock(block);
+        Assert.Less(block.GetColor("_BaseColor").a, 1e-3f, $"{what}: {id} is drawn but must be invisible");
+    }
+
+    [TestCase("front")]
+    [TestCase("back")]
+    [TestCase("slab side")]
+    [TestCase("plank side")]
+    public void RealWalkingPastALimit_ShowsItsWall_HiddenBeyond0point25m_About50PercentAtIt_About80PercentPast_AndNothingElse(string which)
+    {
+        StartRun();
+        Face(0f);
+        WallId id;
+        // Where the head stands for a given distance inside the wall (negative: past it), as (s, d).
+        System.Func<float, Vector2> at;
+        bool across;
+        float line;
+        switch (which)
+        {
+            case "front": id = WallId.Front; across = true; line = ForwardAtStart; at = inside => new Vector2(ForwardAtStart - inside, 0f); break;
+            case "back": id = WallId.Back; across = true; line = Backward; at = inside => new Vector2(Backward + inside, 0f); break;
+            case "slab side": id = WallId.SlabRight; across = false; line = SideSlab; at = inside => new Vector2(StartS, SideSlab - inside); break;
+            case "plank side":
+                ClockTo(Cue("step_on") + 0.1f);
+                id = WallId.PlankRight; across = false; line = SidePlank; at = inside => new Vector2(0.6f, SidePlank - inside); break;
+            default: Assert.Fail(which); return;
+        }
+        Vector3 walkBefore = placement.Walk;
+        float turnBefore = placement.Turn;
+        float Opacity(float inside)
+        {
+            Vector2 sd = at(inside);
+            PutHead(sd.x, sd.y);
+            Step(Vector2.zero, Vector2.zero);
+            return walk.Opacity(id);
+        }
+
+        Opacity(0.30f);
+        AssertHidden(id, $"{which}: 0.30 m from the wall");
+        Opacity(WallShowDistance + 0.01f);
+        AssertHidden(id, $"{which}: 0.26 m from the wall (B3: invisible further than 0.25 m)");
+        // How it rises between 0.25 m and the wall is not in the contract: only that it does not overshoot the 50 %.
+        Assert.That(Opacity(0.10f), Is.InRange(0f, WallOpacityAt + About), $"{which}: 0.1 m from the wall it is at most about 50 %");
+        Assert.AreEqual(WallOpacityAt, Opacity(0f), About, $"{which}: about 50 % at the wall");
+        var r = walk.Wall(id);
+        Assert.IsNotNull(r, $"{which}: the wall exists");
+        Assert.IsTrue(r.enabled && r.gameObject.activeInHierarchy, $"{which}: the wall is drawn");
+        // B3: vertical, from the walking surface (the slab, y = 0) up to 2.5 m, standing at the limit.
+        Bounds b = r.bounds;
+        Assert.AreEqual(0f, b.min.y, 0.05f, $"{which}: the wall starts at the walking surface");
+        Assert.AreEqual(WallHeight, b.max.y, 0.05f, $"{which}: up to 2.5 m");
+        if (across)
+        {
+            Assert.AreEqual(line, b.center.z, 0.02f, $"{which}: across the walk at s = {line}");
+            Assert.Less(b.size.z, 0.05f, $"{which}: a thin wall across");
+        }
+        else
+        {
+            Assert.AreEqual(line, b.center.x, 0.02f, $"{which}: along the side at d = {line}");
+            Assert.Less(b.size.x, 0.05f, $"{which}: a thin wall along");
+        }
+        Assert.AreEqual(WallOpacityPast, Opacity(-0.2f), About, $"{which}: about 80 % past it");
+
+        Assert.AreEqual(0f, (placement.Walk - walkBefore).magnitude, 1e-6f, $"{which}: B2: real walking past the limit moves nothing");
+        Assert.AreEqual(turnBefore, placement.Turn, 1e-6f, $"{which}: and turns nothing");
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current, $"{which}: the run goes on");
+
+        if (which == "plank side")
+        {
+            PutHead(0.6f, 0f);
+            Step(Vector2.zero, Vector2.zero);
+            AssertHidden(WallId.PlankLeft, "a head in the middle of the plank (0.35 m from each side)");
+            AssertHidden(WallId.PlankRight, "a head in the middle of the plank (0.35 m from each side)");
+        }
+    }
+
+    // ---- Point 3: the two steps and the backward limit ----
+
+    [Test]
+    public void StepOn_IsDoneAtS0point3_NotBefore_OneMoreAtS1point2_AndThenTheBackwardLimitIs0point6()
+    {
+        StartRun();
+        Face(0f);
+        ClockTo(Cue("step_on") + 0.1f);
+        Assert.AreEqual(ActionState.Open, Get("step_on").State, "the `step_on` window is open");
+        PutHead(StepOnS - 0.001f, 0f);
+        for (int i = 0; i < 10; i++) Step(Vector2.zero, Vector2.zero);
+        Assert.AreEqual(ActionState.Open, Get("step_on").State, "B4: at s = 0.299 the step is not done");
+        PutHead(StepOnS + 0.001f, 0f);
+        Step(Vector2.zero, Vector2.zero);
+        Assert.AreEqual(ActionState.Done, Get("step_on").State, "B4: at s = 0.301 it is done");
+
+        ClockTo(Cue("one_more") + 0.1f);
+        Assert.AreEqual(ActionState.Open, Get("one_more").State, "the `one_more` window is open");
+        Assert.AreEqual(Backward, walk.Limits.backward, 1e-4f, "B2: before `one_more` is done the backward limit is -1.5");
+        PutHead(OneMoreS - 0.001f, 0f);
+        for (int i = 0; i < 10; i++) Step(Vector2.zero, Vector2.zero);
+        Assert.AreEqual(ActionState.Open, Get("one_more").State, "B4: at s = 1.199 the step is not done");
+        PutHead(OneMoreS + 0.001f, 0f);
+        Step(Vector2.zero, Vector2.zero);
+        Assert.AreEqual(ActionState.Done, Get("one_more").State, "B4: at s = 1.201 it is done");
+        Step(Vector2.zero, Vector2.zero);
+        Assert.AreEqual(BackwardAfterOneMore, walk.Limits.backward, 1e-4f, "B2: once `one_more` is done the backward limit is 0.6");
+
+        float least = S;
+        for (int i = 0; i < Mathf.RoundToInt(6f / Dt); i++)
+        {
+            Step(new Vector2(0f, -1f), Vector2.zero);
+            least = Mathf.Min(least, S);
+        }
+        Assert.GreaterOrEqual(least, BackwardAfterOneMore - Exact, "the stick never takes the head back past s = 0.6");
+        Assert.AreEqual(BackwardAfterOneMore, S, Exact, "it stops there");
+    }
+
+    [Test]
+    public void BothStepsWaitForever_AndCountWhenTheStickWalksTheHeadThere()
+    {
+        StartRun();
+        Face(0f);
+        ClockTo(Cue("step_on") + 0.1f);
+        // Standing still on the start spot: the voice reaches the end of the line and waits, 10 s and more.
+        int frames = 0;
+        while (!timeline.Holding)
+        {
+            if (frames++ > 20000) Assert.Fail("the voice never waited for `step_on`");
+            FilmFrame(Vector2.zero);
+        }
+        for (int i = 0; i < Mathf.RoundToInt(10f / Dt); i++) FilmFrame(Vector2.zero);
+        Assert.IsTrue(timeline.Holding, "B4: `step_on` waits forever (10 s into the wait)");
+        Assert.AreEqual("step_on", guided.HeldAction?.cue, "for the step");
+        Assert.IsTrue(hint.Shown, "with its hint");
+
+        frames = 0;
+        while (Get("step_on").State == ActionState.Open)
+        {
+            if (frames++ > 10 * 72) Assert.Fail("the stick walk never completed `step_on`");
+            FilmFrame(new Vector2(0f, 1f));
+            if (Get("step_on").State == ActionState.Open && S >= StepOnS + 1e-4f) Assert.Fail($"at s = {S:0.000} `step_on` is still open");
+        }
+        Assert.AreEqual(ActionState.Done, Get("step_on").State, "B4: walked onto the plank by stick: Done");
+        Assert.GreaterOrEqual(S, StepOnS - 1e-4f, "B4: not before s = 0.3");
+        FilmFrame(Vector2.zero);
+        Assert.IsFalse(timeline.Holding, "the voice goes on");
+        Assert.IsFalse(hint.Shown, "the hint is gone");
+
+        ClockTo(Cue("one_more") + 0.1f);
+        frames = 0;
+        while (!timeline.Holding)
+        {
+            if (frames++ > 20000) Assert.Fail("the voice never waited for `one_more`");
+            FilmFrame(Vector2.zero);
+        }
+        for (int i = 0; i < Mathf.RoundToInt(10f / Dt); i++) FilmFrame(Vector2.zero);
+        Assert.IsTrue(timeline.Holding, "B4: `one_more` waits forever (10 s into the wait)");
+        Assert.AreEqual("one_more", guided.HeldAction?.cue, "for the step");
+        Assert.IsTrue(hint.Shown, "with its hint");
+
+        frames = 0;
+        while (Get("one_more").State == ActionState.Open)
+        {
+            if (frames++ > 10 * 72) Assert.Fail("the stick walk never completed `one_more`");
+            FilmFrame(new Vector2(0f, 1f));
+            if (Get("one_more").State == ActionState.Open && S >= OneMoreS + 1e-4f) Assert.Fail($"at s = {S:0.000} `one_more` is still open");
+        }
+        Assert.AreEqual(ActionState.Done, Get("one_more").State, "B4: walked on by stick: Done");
+        Assert.GreaterOrEqual(S, OneMoreS - 1e-4f, "B4: not before s = 1.2");
+        FilmFrame(Vector2.zero);
+        Assert.IsFalse(timeline.Holding, "the voice goes on");
+    }
+
+    // ---- A3 in walk mode: the `step_on` arrow ----
+
+    [Test]
+    public void InWalkMode_TheStepOnArrow_PointsAtTheStartOfThePlank_WithinTenDegrees()
+    {
+        // A3: "the start of the plank for step_on". The trainee stands on the start spot looking along the plank.
+        StartRun();
+        Face(0f);
+        ClockTo(Cue("step_on") + 0.1f);
+        int frames = 0;
+        while (!(timeline.Holding && timeline.HeldFor >= 6.5f))
+        {
+            if (frames++ > 20000) Assert.Fail("the voice never waited 6.5 s for `step_on`");
+            FilmFrame(Vector2.zero);
+        }
+        Assert.IsTrue(hint.Shown, "the hint shows");
+        Assert.AreEqual("step_on", hint.ShownCue);
+        Vector3 to = plankStart.position - hint.Arrow.position;
+        Assert.Less(Vector3.Angle(hint.Arrow.forward, to), 10f, "the arrow points at the plank's near end at the slab edge (s = 0, d = 0)");
+    }
+
+    // ---- The shipped settings asset against part B's numbers ----
+
+    [Test]
+    public void ShippedSettings_HoldPartBsNumbers()
+    {
+        var s = AssetDatabase.LoadAssetAtPath<PrototypeSettings>("Assets/Settings/PrototypeSettings.asset");
+        Assert.IsNotNull(s, "Assets/Settings/PrototypeSettings.asset");
+        Assert.AreEqual(SlabSpeed, s.walkSpeedSlab, 1e-4f, "B1: 0.6 m/s on the slab");
+        Assert.AreEqual(PlankSpeed, s.walkSpeedPlank, 1e-4f, "B1: 0.35 m/s once s > 0");
+        Assert.AreEqual(DeadZone, s.stickDeadZone, 1e-4f, "B1: dead zone 0.2");
+        Assert.LessOrEqual(s.walkEase, MaxEase, "B1: no ease longer than 0.2 s");
+        Assert.AreEqual(SnapAngle, s.snapTurnAngle, 1e-4f, "B1: snap turn 30 degrees");
+        Assert.AreEqual(SnapFlick, s.snapTurnFlick, 1e-4f, "B1: flick past 0.7");
+        Assert.AreEqual(SnapRearm, s.snapTurnRearm, 1e-4f, "B1: re-armed below 0.3");
+        Assert.IsFalse(s.smoothTurn, "B1: smoothTurn false");
+        Assert.AreEqual(SmoothTurnRate, s.smoothTurnSpeed, 1e-4f, "B1: 60 degrees/s");
+        Assert.AreEqual(ForwardAtStart, s.walkForwardStart, 1e-4f, "B2");
+        Assert.AreEqual(ForwardFromStepOn, s.walkForwardStepOn, 1e-4f, "B2");
+        Assert.AreEqual(ForwardFromOneMore, s.walkForwardOneMore, 1e-4f, "B2");
+        Assert.AreEqual(Backward, s.walkBackward, 1e-4f, "B2");
+        Assert.AreEqual(BackwardAfterOneMore, s.walkBackwardAfterOneMore, 1e-4f, "B2");
+        Assert.AreEqual(SideSlab, s.walkSideSlab, 1e-4f, "B2");
+        Assert.AreEqual(SidePlank, s.walkSidePlank, 1e-4f, "B2");
+        Assert.AreEqual(0.15f, s.walkNarrowFrom, 1e-4f, "B2: narrow once s > 0.15");
+        Assert.AreEqual(WallHeight, s.wallHeight, 1e-4f, "B3: up to 2.5 m");
+        Assert.AreEqual(WallShowDistance, s.wallShowDistance, 1e-4f, "B3: invisible beyond 0.25 m");
+        Assert.AreEqual(WallOpacityAt, s.wallOpacityAt, About, "B3: about 50 % at the wall");
+        Assert.AreEqual(WallOpacityPast, s.wallOpacityPast, About, "B3: about 80 % past it");
+        Assert.AreEqual(StepOnS, guided.StepOnS, 1e-4f, "B4: `step_on` at s >= 0.3 (serialized default)");
+        Assert.AreEqual(OneMoreS, guided.OneMoreS, 1e-4f, "B4: `one_more` at s >= 1.2 (serialized default)");
+    }
+}

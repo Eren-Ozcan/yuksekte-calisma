@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e363d224cabfa2f4c9c3bd0060834239, type: 3}
+  m_Name: CueTable
+  m_EditorClassIdentifier: WorkingAtHeight.Prototype::CueTable
+  cues:
+  - name: intro
+    time: 0
+  - name: weather
+    time: 5.6
+  - name: palm
+    time: 9.4
+  - name: factory
+    time: 13.9
+  - name: watch
+    time: 18.9
+  - name: alone
+    time: 24.7
+  - name: harness
+    time: 30.7
+  - name: dirty
+    time: 35.2
+  - name: must_cross
+    time: 41.4
+  - name: plank
+    time: 45.5
+  - name: step_on
+    time: 50.8
+  - name: nobody
+    time: 56.6
+  - name: slippery
+    time: 76.3
+  - name: voices
+    time: 80.7
+  - name: one_more
+    time: 97.6
+  - name: cant_stop
+    time: 99.2
+  - name: sway
+    time: 103.9
+  - name: jolt
+    time: 106.6
+  - name: kick
+    time: 108.4
+  - name: cut
+    time: 109.3
+  - name: black
+    time: 109.3
+  - name: wake
+    time: 113.6
+  - name: nightmare
+    time: 119
+  - name: check_body
+    time: 121.8
+  - name: end
+    time: 126.3
