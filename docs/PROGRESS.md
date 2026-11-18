@@ -446,9 +446,13 @@ check file dates and the tests before trusting this list.
 - **Waiting for the user:** listen to `Logs/audio/film_mix.wav` after the package 8 mix; choose a vertigo variant;
   whether to delete orphan files (old sounds, old materials, test renders; recommend keeping the fallback
   placeholder materials).
-- **Not a git repository.** The user stopped the initial commit on 2026-12-09 and put it off again on 2026-12-10 (asked how to hold the big files: LFS without the raw studio audio and Backups was the recommendation); do not create a repo unless asked.
-  Open question for then: commit the 188 MB `audio/narration_full_mix.aif` or not. Plan: Git LFS for binaries and
-  the 42 MB scenes, small commits per area.
+- **Git repository since 2026-12-16** (local only, nothing pushed, no remote). Git LFS holds binaries, audio,
+  the Blender source scenes and the two 36 MB scenes: about 977 MB, near GitHub's free 1 GB LFS storage, so check the
+  plan before the first push. Kept out (`.gitignore`): `Backups/`, `Builds/`, `Logs/`, the 188 MB
+  `audio/narration_full_mix.aif`, `audio/staging/`, `audio/separated/`, and `Assets/Resources/DevAgentSettings.asset`
+  (Meta Immersive Debugger dev-agent settings with a local access token). The history starts from the pre-slice-3
+  snapshot, so the slice 3 commits show its real diff. `core.autocrlf` is false in this repository (per-file line
+  endings kept as they are).
 
 ### Package 8 state from the Unity scene agent (end of session, 2026-12-09 ~00:00)
 
