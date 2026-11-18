@@ -28,7 +28,7 @@ An APK that runs standalone on Quest 2 (and 3/3S) at 72 fps, grey-box visuals, w
 7. **Vertigo effect** (DESIGN 12.6): everything below the slab stretches away when the trainee looks down from the plank. Strength adjustable, including off. Never change the camera field of view.
 8. **Bedroom stand-in** (DESIGN 6.4, 12.7): a grey-box room with the sitting-up viewpoint, enough to judge the wake-up transition.
 9. **Session flow** (DESIGN 4, 11.7): Idle, automatic start, end and return to Idle, pause when the headset comes off.
-10. **Walk mode** (DESIGN 3, 11.5), optional, chosen in the trainer menu: room calibration that persists, unlocked range with dimming beyond it, forced advance for a trainee who does not walk. No early fall of any kind.
+10. **Walk mode** (DESIGN 3, 11.5), optional, chosen in the trainer menu: room calibration that persists, unlocked range with dimming beyond it, forced advance for a trainee who does not walk. Early fall (VISION "Early fall", added 2026-12-16; DESIGN 11.6): in VoiceWaits before `kick`, real walking off the side of the plank over the gap falls at once (instant black with the fall rush) and the film goes on at `black`; nothing else brings, delays or avoids the fall.
 11. **Trainer menu**: mode (Film / Yürüyerek), fall variant, vertigo strength, recalibrate, restart.
 12. `docs/PROTOTYPE_TEST.md`: a one-page test sheet for 3-5 testers (per tester: mode, standing or seated, fall variant, fear of height 1-5, discomfort during the glides 1-5, nausea after the fall 1-5, free comments), plus setup steps for the room.
 

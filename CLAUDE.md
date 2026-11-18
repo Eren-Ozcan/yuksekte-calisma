@@ -20,7 +20,7 @@ Never edit VISION.md without the user's approval; update this summary in the sam
 
 ## Docs
 - docs/PLAN.md: milestones and decision log (read at planning time and milestone end).
-- docs/INTERACTION_PLAN.md: the guided actions by narration line, how the voice waits, and the build contract (decided 2026-12-13; slice 1 built, harness and hints not yet).
+- docs/INTERACTION_PLAN.md: the guided actions by narration line, how the voice waits, and the build contract (decided 2026-12-13; slices 1-3 built by 2026-12-16: waits, hints, walking, harness, early fall).
 - docs/DESIGN.md: interaction and scene design (movement modes, timeline cues, fall, calibration); tags mark decided / assumed / test.
 - docs/BUILD_BRIEF.md: scope and constraints for the Prototype milestone build.
 - docs/scene.md: the user's scene description (layout, surroundings, vertigo effect).

@@ -18,8 +18,8 @@ them need new wording, which is the user's call:
 |---|---|
 | "A film the trainee stands inside, with a little interaction." | Becomes "a film the trainee acts out": every spoken action is offered to the trainee. |
 | "Three hand moments, none required ... not doing them changes nothing." | Becomes about ten guided actions. Whether skipping one changes anything is decision 1 below. |
-| "The timeline is fixed: the trainee cannot run ahead, cause an early fall or make the film wait." | Stays as it is under model A; changes under model B or C (decision 1). |
-| Never: "No way to win the crossing: the fall always happens." | Stays in every model. No action, done or skipped, moves or avoids the fall. |
+| "The timeline is fixed: the trainee cannot run ahead, cause an early fall or make the film wait." | Stays as it is under model A; changes under model B or C (decision 1). Since 2026-12-16 the early fall (slice 3, W4) is the one way to bring the fall. |
+| Never: "No way to win the crossing: the fall always happens." | Stays in every model. No action, done or skipped, delays or avoids the fall; since 2026-12-16 walking off the plank brings it early (slice 3, W4). |
 
 ## Principle proposed
 **Say, show, do, answer, assist.** The voice says the action (it already does). The scene shows what to do (a
@@ -78,7 +78,7 @@ About 8 of these are new; palm and watch exist, and the harness is designed (DES
 - Objects are tethered: nothing can be thrown, dropped off the building or carried onto the plank.
 - Steps: one real step per stepping line; the existing "stay in place" dim handles anything more. Walk mode keeps
   its own rules (the trainee walks, but only as far as the voice has reached).
-- No action changes the timeline after `one_more`, and none can bring, delay or avoid the fall.
+- No action changes the timeline after `one_more`, and none can delay or avoid the fall; walking off the plank brings it early (slice 3, W4, since 2026-12-16).
 - No score, no count shown to the trainee, no fail state.
 
 ## Open decisions for the user
@@ -211,7 +211,8 @@ Worst case for this slice: 46 s of holds. With the harness slice (8 + 8): 62 s.
 4. No gate at or after `one_more`; from `one_more` to `end` the clock is the recording's, whatever the trainee does.
 5. A pause during a hold does not use up the limit; the 60 s headset rule still returns to Idle.
 6. Each detection: just inside its limits counts, just outside does not, and nothing counts outside its window.
-7. The fall happens at `kick` in every case; no action brings, delays (after `one_more`) or avoids it.
+7. The fall happens at `kick` in every case; no action brings, delays (after `one_more`) or avoids it, except the
+   early fall in `VoiceWaits` by real walking off the plank (slice 3, W4), which comes at once and goes on at `black`.
 8. FixedFilm: the earlier film tests pass unchanged.
 
 ## Build contract, slice 2 (user decisions 2026-12-13, after the second headset run)
@@ -307,14 +308,16 @@ axis; setting `smoothTurn` (false) turns at 60 degrees/s instead. Both are new o
 **B2 Limits.** DESIGN 11.5's unlocked range, measured on the head (s, d) in the plank frame including the new
 offsets: forward s <= 0.1 from the start, <= 1.0 from `step_on`, <= 2.0 from `one_more`; sideways |d| <= 0.75 on the
 slab, <= 0.35 once s > 0.15; backward s >= -1.5, and s >= 0.6 once `one_more` is done and the head has reached s = 0.6 (nobody falls from the slab; after a trainer escape on the slab no wall stands in front of the trainee).
-The stick cannot move the head past a limit (clamped). Real walking can: then the wall shows (B3); nothing else
-happens, the fall still comes at `kick`.
+The stick cannot move the head past a limit (clamped). Real walking can: then the wall shows (B3) and nothing else
+happens, the fall still comes at `kick`, except the early fall (slice 3, W4; user decision 2026-12-16): the head really
+off the plank's side over the gap, past 0.45 m from the rest line for 0.6 s before `kick`, falls at once. Forward and
+backward limits never cause a fall.
 
 **B3 Transparent walls.** At each active limit a vertical, light, semi-transparent wall (a faint grid or hazard
 stripes) from the walking surface up to 2.5 m: across the plank and slab at the forward and backward limits, along
 the plank's sides at the sideways limits. Invisible when the head is more than 0.25 m from it (0.4 m in the first draft: a centred head on the plank is 0.35 m from both side walls, so both showed faintly the whole crossing), rising to about 50 %
 opacity at the wall and about 80 % past it. No dim, no text. In `VoiceWaits` this replaces the "Yerinde kal" dim;
-`FixedFilm` keeps it.
+`FixedFilm` keeps it. Since slice 3 (W4) the side walls at 0.35 m are also the warning before the early fall at 0.45 m.
 
 **B4 Steps.** `step_on` is done when s >= 0.3; `one_more` when s >= 1.2 (walked or by stick). Both wait forever
 with their hints. The first time the head crosses s = 0: the plank landing sound and the heartbeat (no dip of the
@@ -336,7 +339,172 @@ each side; with the stick none.
 4. No rig movement other than walk, turn, drop and slip in a full `VoiceWaits` run; no glide.
 5. The start placement puts the head at s = -0.6, d = 0 whatever its room position and yaw.
 
-### Part C (later): harness, upper body
-Harness: take it with the hand trigger on the glove, turn it, put it back on the pallet, one hold at the end of the
-harness lines (41.1 s; the line has no silence before "Yağlı, oldukça kirli"). Upper body: shoulders and arms to the
-gloves, and no view into the torso when leaning far down. Contract to be written after part B.
+### Part C: harness, upper body
+Replaced by the slice 3 contract below (W3 harness, W2 upper body).
+
+## Build contract, slice 3 (user decisions 2026-12-16, after the third headset run)
+
+User decisions (2026-12-16, the run over Virtual Desktop, docs/BACKLOG.md):
+- Do every backlog fix and part C. Agents build, the supervisor audits each, then one general test.
+- **Walls stay** (the proposed mix of props, fear cues and footprints was declined).
+- **Early fall:** stepping off the plank makes the trainee fall at once; the narrator's "you fell before I said it"
+  line is an empty slot for now (recorded later by the same narrator; no TTS).
+- **Smooth turn:** the right stick turns smoothly and continuously, like moving a mouse, not in steps.
+- Scene rebuilds, bakes and tests may run without preview approval; exe and APK at the end. Asset previews go to the
+  desktop progress folder for later review.
+- From the run: the hands were the simple primitive gloves on the controllers; the watch strap did not sit on the
+  wrist (the watch model is the bedside version: a flat strap lying open on a table).
+
+`FixedFilm` stays as it is. Every new number is a `PrototypeSettings` field; values not measured on a headset are
+tagged `[test]` in their tooltip.
+
+### W1: hints that stay in view, smooth turn
+
+**W1.1 Hint panel follows the gaze.** `HintDisplay`: the panel sits 1.5 m along the head's forward, its pitch
+following the head's pitch clamped to [-55, +35] degrees, its yaw following the head's yaw, both with the same lag
+(about 0.35 s, smoothed, no snapping), facing the eye, 0.12 m below the gaze line. Looking down at the plank, the
+hand or the watch, or up at the factory, the panel stays inside the view: its centre within 30 degrees of the head's
+forward for any head pitch in [-80, +50] once the lag has settled (1 s).
+
+**W1.2 Arrow in the line of sight.** The arrow is larger (about 0.3 m long) and sits just under the text, inside
+the panel's frame. When the target is within 25 degrees of the head's forward it points at the target in 3D. When the
+target is further off (behind, far down, far to a side), the arrow moves to the edge of a 20 degree circle around the
+gaze centre on the side of the target (the target's direction projected on the view plane; straight behind counts as
+the side the trainee turned less, as for `alone`) and points along that direction, so the trainee knows which way to
+turn. Visible in both eyes, unlit, drawn over the scene like the text.
+
+**W1.3 Smooth turn by default.** `smoothTurn` true by default (in the .cs default and in the settings asset). The
+turn rate follows the stick: zero inside the dead zone (0.15), then rising with the deflection up to
+`smoothTurnSpeed` (90 degrees/s at full deflection; a response curve close to linear), the rate itself eased over
+about 0.1 s so the start and stop do not jerk. Turning about the head's vertical axis as today. The comfort vignette
+narrows while turning, in proportion to the turn rate (the same vignette the stick walk uses). The snap turn stays
+available with `smoothTurn` false; slice 2 snap tests set it false and keep passing.
+
+**Tests (W1)**
+1. Hint panel centre within 30 degrees of the head forward for head pitch -80, -60, -30, 0, +30, +50 and yaw
+   0, 90, 180 after 1 s.
+2. Arrow: target within 25 degrees: arrow direction within 10 degrees of the direction to the target. Target behind,
+   far left, far down: the arrow is inside 25 degrees of the head forward and its projected direction on the view
+   plane is within 20 degrees of the target's projected direction.
+3. Smooth turn: no turn inside the dead zone; full deflection held 1 s turns 90 +- 10 degrees; half deflection turns
+   less than full; no frame-to-frame turn step above 3 degrees at 72 fps; the vignette is narrower while turning than
+   at rest.
+4. Snap turn still works with `smoothTurn` false (existing tests).
+
+### W2: hands, watch, upper body, steps in walk mode
+
+**W2.1 Art (Blender, `Tools/Blender/`).** Work gloves holding a Touch controller grip, left and right (mirrored):
+fingers wrapped round a grip about 35 mm across, thumb resting up, padded knuckles, seams, a knit or leather cuff
+(wet, dirty grey as the current glove colour), 1.5-2.5k triangles each, one shared small texture or the palette.
+Origin and axes = the hand frame of `ControllerHands` (origin at the wrist, +z to the fingers, +y out of the back of
+the hand). The left glove carries an empty `WatchMount` on the back of the wrist. A worn version of the wristwatch:
+the same case and face (keeping the `Face` and digits children and the local frame Wristwatch.cs documents), with the
+strap a closed band around the glove cuff. Jacket sleeves as two segments (upper arm, forearm) built to unit length
+along +y like `Leg.fbx`, so Unity stretches them, the forearm hem covering the glove cuff. The torso closed at the
+top: a collar or shoulder yoke so leaning far down never shows inside it; shoulders for the sleeves to start from.
+Previews from the trainee's eye (pitch 45 / 70 / 88) and close-ups, in `Logs/blender/slice3/`, copied to the desktop
+progress folder.
+
+**W2.2 Gloves in the scene.** `ControllerHands` shows the new glove models instead of the primitive ones. The watch
+in the controller case sits on the left glove's `WatchMount` (it moves with the glove, cannot drift from it); with a
+tracked hand, as today on the wrist joint, with the worn model.
+
+**W2.3 Arms.** New `ArmRig` (or inside the body stand-in): each shoulder point comes from the torso (about 0.19 m to
+each side of the neck pivot, 0.18 m under the eyes, turning with the body heading, not with every head nod); a two-bone
+arm (upper arm 0.30 m, forearm 0.192 m `[test]`) reaches from the shoulder to the glove's `SleeveEnd` (0.078 m behind the wrist, so the hem covers the cuff; supervisor decision A, 2026-12-16); the elbow bends down
+and out; when the wrist is further than the arm's reach the arm stretches up to 10 % and beyond that the sleeve ends
+short of the glove (never a rubber arm across the view). Arms show only when that side's glove shows (dream, a hand on
+the controller); hidden at the kick with the legs and torso. With tracked hands the arm reaches the tracked wrist.
+
+**W2.4 Steps in walk mode.** In `VoiceWaits`, real walking and the stick walk move the boots in steps the same way the
+glides did: a boot stays planted while the body moves on; when the body is more than about 0.2 m from the middle of
+the two boots (any direction: forward, back, sideways), the trailing or the far boot steps (heel off, swing, heel
+down); stopping brings both under the body. Leaning out to look down (the head moves, the feet do not need to) does not
+make the boots walk unless the support distance is passed. Turning in place (stick or real) turns the body and makes
+small steps on the spot once the body has turned more than about 35 degrees from the feet. Boots stay on their surface
+(plank top, slab) as today.
+
+**Tests (W2)**
+1. Glove models are the FBX ones, under both glove roots, with the glove material; the left glove has a WatchMount.
+2. Controller case: the watch's position stays within 5 mm of the left glove's WatchMount over a moving glove path.
+3. Arms: the forearm's end meets the glove's `SleeveEnd` within 1 cm when in reach; at 115 % of reach the sleeve ends short and
+   no segment is stretched more than 10 %; arms hidden when the gloves are hidden and after the kick.
+4. Walk steps: a head moving at 0.5 m/s along the plank in VoiceWaits makes alternating steps, the planted boot does
+   not slide (under 5 mm per frame); a lean of 0.15 m makes no step; walking sideways 0.4 m makes at least one step.
+5. Render budget: site under 250k triangles, non-static renderer guard kept (raise it only by the counted new parts,
+   with the count in the test comment).
+
+Build notes (supervisor decisions, 2026-12-16): B, the torso is stretched from the level (standing) eye height, so the
+shoulders stay put when the head nods; C, a hint target nearer than the panel (palm, watch, harness) gets the off-view
+arrow direction (projected on the view plane, never pointing back at the eye).
+
+Build note D (2026-12-16, eye probe): 1) a target nearer than the panel is pointed at where it appears from the arrow:
+(target - arrow) projected across the line of sight to the arrow, face-on, 3 degrees away from the eye; a harness held
+straight ahead gets an arrow pointing up at it from under the text. 2) A target beyond the panel in near mode keeps its
+view-plane direction, its depth tilt clamped to hintArrowMaxTilt (30) as off view, so it is never seen end-on. 3) The
+back is drawn over the scene too (font shader, no depth test, queue 3050; text and arrow 3100): one layer.
+
+### W3: harness, take it, look at it, put it back
+
+- `harness` action (`GuidedActions`), window from `harness` (30.7 s) to `nobody`, hold point at the end of the harness
+  lines (41.1 s). Done when the harness has been held for 1.5 s while the head looks within 30 degrees of it. Hint
+  text: "Sağındaki emniyet kemerini al ve incele"; arrow to the harness.
+- Take: a hand trigger or index trigger on a controller whose glove palm is within 0.15 m of the harness, or a pinch
+  (index strength over 0.8) on a tracked hand that close. The harness then follows that hand with the offset it had
+  when taken, so it can be turned and looked at.
+- Put back: released within 0.4 m of the pallet top it settles back to its rest pose over 0.3 s. Released elsewhere
+  it falls straight down to the surface under it (slab, or the plank) and lies flat; over the gap it falls to the
+  street and is gone (hidden after 2 s). Still held at `must_cross`: it slips from the hand and falls the same way.
+  At Idle (restart) it is back on the pallet.
+- Grabbing needs no physics engine (hand-written fall, as the rest of the film). The harness lightning at `harness`
+  still lights it wherever it is.
+
+**Tests (W3)**
+1. Grab only within 0.15 m and only in the window; out of reach no grab.
+2. Held: the harness keeps its grab offset to the hand through a turn of the hand.
+3. Released near the pallet: back at rest pose within 0.35 s. Released over the slab: lies on the slab. Held at
+   `must_cross`: falls.
+4. The action completes after 1.5 s held and looked at; held without looking does not complete; the voice holds at
+   41.1 s until done (or the trainer escape).
+5. Restart puts it back on the pallet.
+
+### W4: early fall
+
+- Only in `VoiceWaits`, only before `kick`, only in the running film (not Idle, not paused, not the bedroom).
+- Trigger: the head (real tracking; the stick cannot cause it, it is clamped as today) is over the gap (0.05 < s <
+  gap length) and further than `earlyFallSide` (0.45 m `[test]`) from the plank's rest line for `earlyFallDwell`
+  (0.6 s `[test]`). The walls keep showing at 0.35 m as the warning before it. Leaning out to look down from a centred
+  stance stays under the threshold; forward and backward limits never cause a fall (the wall only).
+- What plays: the fall rush sound and instant black (as variant B), all site sound stopped, then black for
+  `earlyFallBlack` (2 s), then the optional clip `earlyFallLine` (null for now: skipped, no wait) played in the black,
+  then the timeline jumps to `black` and goes on: `wake`, "Hayatım, uyan", the bedroom, `end`, back to Idle, exactly as
+  after a normal fall. Every cue between the trigger and `black` is skipped (no lines, no inner voices, no `kick`
+  effects); open guided actions close without completing; the hint hides.
+- Docs in the same step: DESIGN 11.5, 11.6, 11.9, BUILD_BRIEF 10, this plan's B2 and B3, and slice 1 test 7 ("no
+  action brings the fall") read: except the early fall in VoiceWaits by real walking off the plank.
+
+Build note (2026-12-16): where the slab's 0.75 m sideways limit still holds over the gap (0.05 < s <= 0.15) the stick
+alone reaches 0.75 m, so there the threshold is that reach plus the same 0.10 m margin, 0.85 m, for s up to 0.25 (a lean
+of 0.10 m from the stick's corner is not a fall either); from s = 0.25 on it is 0.45 m (`FilmDirector.EarlyFallSideAt`).
+A head that enters the zone in a frame the stick moved it counts nothing until it leaves the zone again: from a hair
+past s = 0.15 beside the plank, `WalkLimits.ClampMove` lets the stick slide on along d = 0.75 into the zone.
+Closed actions get the state `Cancelled` (neither `Done` nor `Assisted`; no `Completed`). The clock freezes in the black
+(`CueTimeline.Freeze`) and jumps by table position to `black` (`CueTimeline.JumpTo`), so `cut` is skipped too. The voice
+track at 109.3 s still holds the tail of the last line (spoken to 109.64 s): after an early fall it stays silent until
+that span ends.
+
+**Tests (W4)**
+1. Head moved off the side over the gap past 0.45 m for 0.6 s: black within one frame after the dwell, then the
+   bedroom (`wake`) and `end`, no `kick` cue fired, no fall motion.
+2. 0.4 m off the line for 2 s: no fall (wall shows). 0.5 m for 0.5 s then back: no fall.
+3. Stick input pushing sideways can never trigger it.
+4. Past the forward or backward limit: no fall.
+5. FixedFilm: no early fall whatever the head does.
+6. With `earlyFallLine` set to a clip: it plays in the black before `wake`.
+
+### Order and ownership
+W1 and the W2 art run first, side by side (W1 owns `HintDisplay`, `WalkControls`, `ComfortVignette` and the turn and
+hint settings; the art owns `Tools/Blender`). Then W2 Unity, then W3, then W4, one at a time (they share
+`FilmDirector`, `FeetStandIn`, `SiteGreyboxBuilder` and the settings). Only one Unity process at a time. After each
+step the supervisor reads the change and runs both suites. Acceptance tests for all four are written last by a
+separate agent from this text only.

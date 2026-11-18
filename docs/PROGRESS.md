@@ -904,3 +904,87 @@ acceptance tests by a third agent from the contract text. Snapshot before: `Back
   truck's start (x -99), not seen again.
 - Not built: part C (harness, upper body). Not checked without the headset: glove pose, hint legibility, stick
   comfort, wall look, inner voice placement by ear.
+
+## 2026-12-16: third headset run (editor over Virtual Desktop, slice 2) and slice 3 start
+
+- Feedback from the run is in docs/BACKLOG.md (hands too basic, watch strap not on the wrist, no steps when walking,
+  harness cannot be taken, the right stick turns in steps, hints can be missed; walls; early fall).
+- User decisions the same day: walls stay; early fall approved (VISION "Early fall"), its narrator line an empty slot
+  for later recording; smooth turn like a mouse; do every backlog fix and part C with agents, audited one by one, then
+  one general test; scene rebuilds and tests without preview approval, exe and APK at the end.
+- The hands seen were the primitive gloves on the controllers; the watch is the bedside model (strap lying open), so
+  it cannot sit on a wrist.
+- Contract: docs/INTERACTION_PLAN.md, slice 3 (W1 hints and smooth turn, W2 hands/watch/arms/steps, W3 harness,
+  W4 early fall). Baseline copy: `Backups/snapshot_2026-12-16_pre_backlog/`.
+
+## Slice 3 (2026-12-16): every backlog fix and part C, built by agents, audited one by one
+
+Contract: docs/INTERACTION_PLAN.md "Build contract, slice 3" (with its build notes). Each step was built by one agent,
+read and checked by the supervisor, then a separate agent wrote acceptance tests from the contract text only
+(`Slice3AcceptanceTests`, `Slice3AcceptanceFilmTests`: 48 tests).
+
+- **W1 hints and smooth turn.** The hint panel follows the head's pitch (clamped -55..+35) and yaw with a 0.35 s lag;
+  a 0.3 m arrow under the text points at targets within 25 degrees, otherwise sits on a 20 degree ring on the target's
+  side; a target nearer than the panel (palm, watch, harness) gets the projected direction, never pointing back at the
+  eye. Right stick: smooth turn by default (dead zone 0.15, up to 90 deg/s, rate eased over 0.1 s, vignette in
+  proportion to the rate); snap turn with `smoothTurn` false.
+- **W2 hands, watch, arms, steps.** `Tools/Blender/gloves.py`: gloves holding the controller grip (2,062 tris each,
+  `SleeveEnd` and `WatchMount` empties), a worn wristwatch whose strap closes round the cuff, jacket sleeves (upper arm,
+  forearm) and `Torso_v4` with a closed collar and shoulders (`Assets/Models/Hands`, `Assets/Models/Boots`; old
+  `Torso.fbx` moved to `Backups/removed_2026-12-16/`). The watch sits on the left glove's `WatchMount`. `ArmRig`: two-bone
+  arms from the torso shoulders to the glove's `SleeveEnd` (0.30 + 0.192 m, stretch up to 10 %, then short). The torso
+  is stretched from the level eye height, so the shoulders do not move with a nod. Walk mode: world-planted boots that
+  step when the body is 0.2 m from their middle or has turned 35 degrees; FixedFilm keeps the glide steps.
+- **W3 harness.** `HarnessGrab`: hand or index trigger (or a pinch) within 0.15 m of the harness takes it; it follows
+  the hand; released within 0.4 m of the pallet top it goes back (0.3 s), elsewhere it falls to the slab or plank, over
+  the gap to the street (hidden after 2 s); slips at `must_cross`; back at Idle. Guided action `harness`, hold at
+  41.1 s (quiet 40.75-41.40 s on the voice track), done after 1.5 s held while looked at within 30 degrees. Desktop
+  preview: hold G to grab.
+- **W4 early fall.** In a VoiceWaits run before `kick`, the head over the gap more than 0.45 m from the plank's rest
+  line (0.85 m at the slab corner, s <= 0.25) for 0.6 s: instant black with the fall rush, site sound off, open actions
+  `Cancelled`, 2 s of black, the empty `FilmAudio.earlyFallLine` slot (narrator line to record), then the timeline jumps
+  to `black` and goes on to the bedroom and `end`. The stick can never cause it. The plank's side walls stand along
+  the whole gap (`WalkLimits.plankSidesTo`), so they warn before it also before `step_on` (the one gap the acceptance
+  tests found; fixed by the supervisor).
+- **Docs:** DESIGN 11.5, 11.6, 11.9, the principle and 6.2 notes, BUILD_BRIEF 10, INTERACTION_PLAN B2/B3 and slice 1
+  test 7 rewritten for the early fall; BACKLOG fixes marked built, the wall replacement marked declined.
+
+Results (general test 2026-12-16 10:47, `Tools/pipeline.sh test all`): EditMode 346/346, PlayMode 53/54 (the mixdown
+skipped as always), no `error CS`. RenderCost: site 242,715 triangles (limit 250k), bedroom 14,703, 164 dynamic
+renderers (guard 170). Snapshots looked at: `22_eye_body_pitch45/70/88`, `22_eye_watch_glance(_close)`,
+`21_harness_*`, `w3_harness_on_slab`; copies in the desktop folder `08_Eller_kollar_saat_2026-12-16`.
+
+**Needs the headset** (nothing of slice 3 has run on one):
+- the arrow drawn over the scene in both eyes, and how the panel trails during a fast turn (about 31 degrees at 90 deg/s);
+- smooth-turn comfort;
+- the glove pose on a real Touch controller (wrist offset `[test]`);
+- straight down (pitch 88) the upper arms and torso fill much of the view: judge whether that helps or hurts the
+  height;
+- step cadence while walking;
+- grab reach and feel; a grip held when the hand arrives must be pressed again (edge-triggered); holding the harness
+  with one index trigger while squeezing the other for 2 s fires the trainer escape;
+- the early-fall threshold and dwell (lean versus a real step off), the comfort of the instant black while moving,
+  whether seeking the streamed narration hitches on Quest.
+- The early fall cannot be reached in the desktop preview. `SiteTrafficTests` failed once after a scene rebuild (W4
+  agent) and passed on the next rebuild with the same code: the traffic order depends on the rebuilt scene.
+- Builds 2026-12-16 (rebuilt 11:40 after the hint fixes below): `Builds/WorkingAtHeight.apk` (94.5 MB) and the
+  desktop exe, both with slice 3. The
+  APK's built manifest has no `android.permission.INTERNET` and no `com.oculus.telemetry.project_guid` (the privacy
+  strip, open since the 2026-12-13 review, is now verified on a real APK). Desktop self-test: the whole film (FixedFilm),
+  13 shots, back to Idle; the player log's OpenXR "Uncaught Exception" reports are the usual no-headset noise.
+- **Eye probe (walk mode on the real scene).** `Assets/Tests/PlayMode/Slice3EyeProbe.cs` (`[Explicit]`, run with
+  `-testFilter Slice3EyeProbe`) runs a VoiceWaits film from Idle to Idle with held controllers and saves 8 eye frames to
+  `Logs/probe/s3/` (palm and harness hints, harness held, `step_on` hint, the side wall before `step_on`, mid-plank
+  walking, the fall, the bedroom); copies in the desktop folder `09_Yurume_modu_probe_2026-12-16`. It found three hint
+  bugs, fixed the same day (INTERACTION_PLAN build note D): a near target on the gaze line got an arbitrary arrow (now
+  pointed at from the arrow across the line of sight: up at a held harness); a far target in near mode put the arrow
+  end-on (depth tilt now clamped to 30 degrees); the panel back was hidden by a near sleeve while text and arrow drew
+  over it (back, text and arrow now one over-scene layer). After the fix: EditMode 349/349, PlayMode 53/55 (mixdown and
+  the probe skipped). Left for the headset: the arrow (about 0.29 m) is longer than its slot under the text, so in near
+  mode its tip touches the text and its tail passes the panel's edge; a target just past the panel and in line with the
+  arrow can flip it between down and up as the head nods (about 9 degrees below the gaze for the `step_on` mark).
+  In the probe's first frame only, the editor showed the water tower with a shop sign and yellow factory yards; later
+  frames and the built exe show them plain (an editor first-frames artefact, not seen in a build).
+- Mix after slice 3 (`Tools/pipeline.sh mix`, 11:48): -18.0 LUFS integrated, sample peak -1.0 dBFS (was -18.3 / -1.00);
+  136.36 s, 159 events. The narration track reads volume 0 near 89.8 s while a placed voice speaks (by design).
+  Desktop build log still counts "errors 1" (the licensing token line; the build succeeds).

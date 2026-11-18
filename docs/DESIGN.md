@@ -11,7 +11,7 @@ A film the trainee stands inside, with a little interaction. The trainee puts on
 ## 2. Decisions from the user (2026-12-06)
 | Topic | Decision |
 |---|---|
-| Feel | A film with a little interaction. The timeline is fixed; the trainee cannot run ahead, cause an early fall, or make the film wait. `[decided]` **Replaced 2026-12-13 (user: the experience is to be interactive, model B):** a film the trainee acts out. The voice says an action, the trainee does it inside tight limits, the voice waits a few seconds at the end of the line and then the film does it itself. Still true: nobody can run ahead, nothing brings, delays or avoids the fall, and from `one_more` on nothing waits. Rules and the action table: docs/INTERACTION_PLAN.md. The fixed film stays in the build as `InteractionModel.FixedFilm`. |
+| Feel | A film with a little interaction. The timeline is fixed; the trainee cannot run ahead, cause an early fall, or make the film wait. `[decided]` **Replaced 2026-12-13 (user: the experience is to be interactive, model B):** a film the trainee acts out. The voice says an action, the trainee does it inside tight limits, the voice waits a few seconds at the end of the line and then the film does it itself. Still true: nobody can run ahead, nothing delays or avoids the fall (since 2026-12-16 walking off the plank brings it early, 11.6), and from `one_more` on nothing waits. Rules and the action table: docs/INTERACTION_PLAN.md. The fixed film stays in the build as `InteractionModel.FixedFilm`. |
 | Movement | Two modes. **Film mode** (default): the trainee stands or sits in place and the scene carries them forward with the narration. **Walk mode** (optional, trainer's choice): the trainee physically walks the plank, but only as far as the narration has reached; going further dims the view. `[decided]` |
 | Hand moments | Open palm, watch, harness all stay, none required: doing them gets a response, not doing them changes nothing. `[decided]` **Since 2026-12-13:** guided actions (palm, factory, watch, look around, harness, look across, look at the plank, the two steps, later arms and body check). Not doing one makes the voice wait up to its limit (6 or 8 s), then the film does it; no score, no fail. |
 | Input | Hand tracking first. Controllers also work if the trainee holds them. `[decided]` |
@@ -95,7 +95,7 @@ The two uncertain lines were settled on 2026-12-08 from the separated voice trac
 The fall comes from the film, at the same moment for every trainee. Nothing the trainee does brings it forward, delays it or avoids it. Exact rules in section 11, the motion in section 12.
 - **Film mode:** the scene carries the trainee; there is nothing to win or lose.
 - **Walk mode, too slow or refusing:** the plank slides under the trainee's feet so they end up where the film needs them. This matches "durduramıyorsun kendini".
-- **Walk mode, too fast, off the side, or wandering:** the view dims until they are back where the narration has reached. No early fall. `[assumed]`
+- **Walk mode, too fast, off the side, or wandering:** the view dims until they are back where the narration has reached. No early fall. `[assumed]` **Changed 2026-12-16:** walls instead of the dim (11.5), and really stepping off the plank's side over the gap is the early fall (11.6).
 - There is no path that reaches the opposite building.
 
 ### 6.3 The fall
@@ -161,7 +161,7 @@ allowed artificial movements; the glides and ForcedAdvance are gone from the wal
 | All numbers in sections 11-13 | Prototype; they live in one settings asset |
 
 ## 11. Runtime logic
-Principle (user decision, 2026-12-06): **a film with a little interaction.** The timeline is fixed. Nothing the trainee does changes when anything happens: no early fall, no waiting, no skipping. The trainee can only add small responses with the hands and, in walk mode, choose where to stand within what the narration has unlocked so far.
+Principle (user decision, 2026-12-06): **a film with a little interaction.** The timeline is fixed. Nothing the trainee does changes when anything happens: no early fall, no waiting, no skipping. (Changed by the user since: the voice waits, 2026-12-13; the early fall, 2026-12-16; see 11.3, 11.5, 11.6.) The trainee can only add small responses with the hands and, in walk mode, choose where to stand within what the narration has unlocked so far.
 
 All numbers are starting values `[test]` and live in the settings asset.
 
@@ -216,16 +216,20 @@ Unlocked range:
 
 Backward limit throughout: s >= -1.5 m.
 
-- **Beyond** = the head is 0.10 m past a forward or backward limit for 0.3 s, or past a sideways limit for 0.5 s (people lean out to look down, so sideways is slower to react). The view then dims to near black over 0.5 s and an arrow points back to where the trainee should stand. It clears over 0.5 s once they are back inside. Nothing else happens: the timeline continues and no fall is triggered.
+- **Beyond** = the head is 0.10 m past a forward or backward limit for 0.3 s, or past a sideways limit for 0.5 s (people lean out to look down, so sideways is slower to react). The view then dims to near black over 0.5 s and an arrow points back to where the trainee should stand. It clears over 0.5 s once they are back inside. (Since 2026-12-13 the walls of slice 2 B3 replace the dim.) Beyond a limit nothing else happens and the timeline continues, with one exception since 2026-12-16: the head really off the plank's side over the gap, past 0.45 m for 0.6 s before `kick`, is the early fall (11.6). Forward and backward limits never cause a fall.
 - **A trainee who does not walk is carried**, as in film mode but later, to give them the chance to step first: at `step_on` + 8 s, if s < 0.3, ForcedAdvance to s = 0.5. At `one_more` + 2 s, if s < 1.0, ForcedAdvance to s = 1.3, to arrive before `sway`. Guarantee: at `sway`, if s < 1.0, ForcedAdvance to s = 1.3, to arrive before `jolt`; an advance already running takes this target and deadline instead of a second motion starting. No advance starts after `jolt`.
 - Walking back to the slab is allowed; the next advance or the guarantee brings the trainee out again.
 - Time check, worst case (trainee on the start spot, s = -0.6): `step_on` advance 1.1 m from 58.8 s, no deadline pressure. `one_more` advance 1.9 m from 99.6 s, 4.3 s until `sway`: 0.44 m/s. `sway` guarantee 1.9 m in 2.7 s: 0.7 m/s. All inside the speed limit of 12.4. If cue times change, redo this check.
 
 ### 11.6 The fall
-**Changed 2026-12-16 (user decision, VISION "Early fall"): stepping off the plank or the slab edge before the
-scripted fall will make the trainee fall at once. Not designed or built yet; open points in docs/BACKLOG.md. Until
-then the text below (and 11.5's "nothing else happens", BUILD_BRIEF 10's "No early fall") describes the build.**
-One cause only: the timeline. `jolt` → `kick` → `cut` → `black` → `wake` → ... → `end`, at the times in 13.4, in both modes, for every trainee.
+The scripted fall: the timeline. `jolt` → `kick` → `cut` → `black` → `wake` → ... → `end`, at the times in 13.4, in both modes, for every trainee who is still on the plank at `kick`.
+
+**Early fall (user decision 2026-12-16, VISION "Early fall"; built 2026-12-16 as INTERACTION_PLAN slice 3, W4).** The one thing the trainee can do to bring the fall:
+- When: only in `VoiceWaits` (walk mode), only before `kick`, only while the film runs (not Idle, not paused, not falling, not the bedroom). `FixedFilm` has no early fall.
+- Trigger: the head over the gap (0.05 < s < the gap's length, 6 m) further than 0.45 m from the plank's rest line, without a break, for 0.6 s `[test]`. The side walls at 0.35 m are the warning before it. Leaning out to look down from a centred stance stays under it; forward and backward limits never count. The stick cannot cause it: it never takes the head past its own sideways reach (0.35 m on the plank), and where it reaches further, the slab's corner over the gap (s up to 0.15, 0.75 m), the threshold is that reach plus the same 0.10 m, 0.85 m, for s up to 0.25 `[test]`. A head that enters the zone while the stick is moving it counts nothing until it has left the zone again (the stick can slide along the slab's 0.75 m once the head is a hair past s = 0.15).
+- What plays: instant black with the fall rush (as variant B), all of the site's sound stopped, the inner voices not heard, the legs, torso and arms hidden, a harness in the hand dropped, the hint gone; the open guided actions close without completing (state `Cancelled`, neither done nor assisted). The clock stands still in the black: nothing scheduled from the site fires later (truck, gull, gusts, grit, creaks).
+- Then: 2 s of black `[test]`, then the narrator's line ("Daha ben söylemeden düştün" or similar; an empty slot until the same narrator records it, no TTS; empty: no line, no wait), then the timeline jumps to `black` (every cue in between skipped, `cut` too) with the narration on that cue's sample (the voice track kept silent until the spoken span there ends, 109.64 s, so the tail of the last line before the cut is not heard), and goes on exactly as after the normal fall: `wake`, "Hayatım, uyan", the bedroom placement (12.7), `end`, Idle.
+- This is the timeline's only jump; 11.2's "no jumps" predates it.
 
 Walk mode exception for display only: if at `kick` the view is dimmed (Beyond) or the head is at s < 0.3, that run uses fall variant B (instant black), because the drop cannot be shown from there.
 
@@ -252,8 +256,9 @@ Walk mode exception for display only: if at `kick` the view is dimmed (Beyond) o
 | Film mode, trainee does nothing at all | The complete film plays; they are carried onto the plank and fall at `kick`. |
 | Film mode, trainee walks away from their spot | View dims with "Yerinde kal"; the timeline continues. |
 | Walk mode, steps on the plank before `step_on` | Beyond: the view dims until they step back or the cue unlocks the plank. |
-| Walk mode, hurries past the unlocked limit | Beyond: dims. No early fall. |
-| Walk mode, steps off the side or leans far out for long | Beyond: dims; clears when they are back over the plank. Tune the 0.35 m and 0.5 s first if testers complain. |
+| Walk mode, hurries past the unlocked limit | The wall there shows (slice 2 B3). No fall: forward and backward limits never cause one. |
+| Walk mode, leans far out or steps toward the side | The side wall shows from 0.35 m; nothing else while the head stays within 0.45 m of the rest line or comes back within 0.6 s. |
+| Walk mode (VoiceWaits), really steps off the side over the gap before `kick` | Past 0.45 m for 0.6 s: early fall (11.6): instant black with the rush, 2 s, the narrator's line when recorded, then `black`, `wake`, the bedroom, `end`. Tune 0.45 m and 0.6 s on the headset. |
 | Walk mode, never leaves the slab | Carried at `step_on` + 8 s, again after `one_more`, guaranteed at `sway`. Falls at `kick`. |
 | Walk mode, goes back to the slab | Allowed. Carried out again by the next rule. |
 | Walk mode, crouches or kneels | Nothing changes. |
