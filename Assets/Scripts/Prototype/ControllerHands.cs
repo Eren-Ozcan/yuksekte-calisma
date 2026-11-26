@@ -137,12 +137,18 @@ public class ControllerHands : MonoBehaviour
     /// the same point on a tracked hand (a tracked hand wins). False outside the dream and when no hand is there: then
     /// the arm hides with the glove.
     /// </summary>
-    public bool TryGetSleeveEnd(bool right, out Vector3 point)
+    public bool TryGetSleeveEnd(bool right, out Vector3 point) => TryGetSleeveEnd(right, out point, out _);
+
+    /// <summary>As above, with the glove's rotation there (+z to the fingers, +y out of the back of the hand): the arm
+    /// follows the hand's line (headset verdict 2026-12-16).</summary>
+    public bool TryGetSleeveEnd(bool right, out Vector3 point, out Quaternion glove)
     {
         point = default;
+        glove = Quaternion.identity;
         if (!Dressed) return false;
         if (!TryGetTrackedFrame(right, out HandFrame frame) && !TryGetFrame(right, out frame)) return false;
         point = frame.Wrist - frame.Forward * SleeveEndBack;
+        glove = GloveRotation(frame);
         return true;
     }
 

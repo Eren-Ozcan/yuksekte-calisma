@@ -18,6 +18,13 @@ using UnityEngine;
 /// </summary>
 public class RigPlacement : MonoBehaviour
 {
+    /// <summary>
+    /// The eye camera's near clip, metres (SiteGreyboxBuilder sets it on CenterEyeAnchor; the headset's eye projections
+    /// and the desktop preview both use it). 0.05, not the rig's 0.10: at 0.10 the sleeves of a raised arm were cut open
+    /// at the edges of the view (2026-12-17). FlickerAudit checks the depth precision it leaves.
+    /// </summary>
+    public const float EyeNearClip = 0.05f;
+
     public enum Motion { None, Glide, ForcedAdvance, Fall }
 
     [SerializeField] PrototypeSettings settings;

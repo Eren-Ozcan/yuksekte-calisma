@@ -172,8 +172,11 @@ public class PrototypeSettings : ScriptableObject
     [Tooltip("Looking at the held harness: the head's forward within this angle of its centre, degrees (contract: 30). [test]")]
     public float harnessLookAngle = 30f;
     [Tooltip("Take: the glove's or the hand's palm centre within this distance of the harness (the nearest point of its " +
-             "own mesh box, turned with it), metres (contract: 0.15). [test]")]
-    public float harnessReach = 0.15f;
+             "own mesh box, turned with it), metres (contract 0.15; 0.2 since harness v3, 2026-12-17: a run took 19 s). [test]")]
+    public float harnessReach = 0.2f;
+    [Tooltip("Take with an input already held when the hand comes into reach (a grip squeezed on the way): it takes once " +
+             "the hand has stayed in reach this long with that input still down, seconds. A fresh press takes at once. [test]")]
+    public float harnessArriveHold = 0.3f;
     [Tooltip("Take with a tracked hand: index pinch strength over this (contract: 0.8). [test]")]
     public float harnessPinch = 0.8f;
     [Tooltip("A tracked hand lets go when its index pinch strength falls under this, so a pinch that wavers round 0.8 " +
@@ -186,6 +189,15 @@ public class PrototypeSettings : ScriptableObject
     public float harnessSettleTime = 0.3f;
     [Tooltip("Let go over the gap it falls to the street and is hidden this long after it was let go, seconds (contract: 2). [test]")]
     public float harnessGoneAfter = 2f;
+    [Tooltip("Held (harness v3): it hangs from the hand upright, its back turned towards the trainee and then this far " +
+             "round about the vertical, so it reads as a 3D object, degrees. [test]")]
+    public float harnessHeldTurn = 35f;
+    [Tooltip("Strap swing: velocity kept per second (damping, exponential); lower settles faster. [test]")]
+    public float harnessStrapDamping = 5f;
+    [Tooltip("Strap swing: pull of each strap point back to its hanging shape, per second. [test]")]
+    public float harnessStrapStiffness = 2.5f;
+    [Tooltip("Strap swing: each strap segment bends at most this far from the one above it, degrees (no folding, no flip). [test]")]
+    public float harnessStrapBend = 40f;
 
     [Header("Walk mode (build contract slice 2, part B; DESIGN 11.5) [test]")]
     [Tooltip("Left thumbstick walking speed at full tilt on the slab, and once the head is past the slab edge (s > 0), m/s.")]
@@ -252,8 +264,25 @@ public class PrototypeSettings : ScriptableObject
     [Tooltip("Arm: elbow to the glove's SleeveEnd, metres: the contract's 0.27 m to the wrist less the 0.078 m from the " +
              "wrist back to SleeveEnd (supervisor decision A, 2026-12-16; gloves.py Forearm). [test]")]
     public float armFore = 0.192f;
-    [Tooltip("Arm: past its reach it stretches up to this part of its length (0.1 = 10 %); further, the sleeve ends short of the glove.")]
-    public float armStretch = 0.10f;
+    [Tooltip("Arm: past its reach (after the shoulder's slide and the cuff's slide) it stretches up to this part of its length " +
+             "(0.15 = 15 %); beyond the reach limit (ArmRig.ReachLimit) the sleeve ends short of the glove. The headset run of " +
+             "2026-12-16 showed the hem hanging open beside the glove at 10 % and no slide. [test]")]
+    public float armStretch = 0.15f;
+    [Tooltip("Arm: a hand further than the arm's reach first draws the shoulder towards it by up to this much, metres (the " +
+             "shoulder blade comes forward when one reaches); also how far the shoulder end gives way for a wrist past its limits. " +
+             "0.09 (was 0.06, 2026-12-17): the controller pointing up at the end of the reach bent the wrist 57 degrees sideways, " +
+             "47 now (geometry: the arm is straight there, so the elbow has no room). [test]")]
+    public float armShoulderReach = 0.09f;
+    [Tooltip("Arm: then the sleeve's hem may slide back along the glove's cuff by up to this much, metres, still over the " +
+             "cuff (the glove's cuff runs on under the sleeve). [test]")]
+    public float armCuffSlide = 0.04f;
+    [Tooltip("Arm: the wrist's natural limits, degrees: flexion and extension (bend towards the palm or the back of the hand) " +
+             "and side bend (towards the thumb or the little finger). The elbow is chosen on its circle so that the forearm " +
+             "continues the hand's line within these. [test]")]
+    public float armWristFlex = 60f;
+    public float armWristSide = 25f;
+    [Tooltip("Arm: the part of the hand's roll (about the forearm) that turns the forearm sleeve, 0-1. [test]")]
+    [Range(0f, 1f)] public float armForearmTwist = 0.5f;
     [Tooltip("Arm: the way the elbow bends, in the body's axes for the right arm (x mirrored for the left): out, down and a " +
              "little back (gloves.py arm_ik). [test]")]
     public Vector3 armElbowPole = new Vector3(0.6f, -1f, -0.25f);
@@ -264,15 +293,34 @@ public class PrototypeSettings : ScriptableObject
     public float walkStepTurn = 35f;
     [Tooltip("Walk mode: seconds one step takes (heel off, swing, heel down), and the least pause between two steps; the " +
              "pause is skipped while the body is still past walkStepThreshold. [test]")]
-    public float walkStepTime = 0.45f;
+    public float walkStepTime = 0.34f;
     public float walkStepPause = 0.1f;
-    [Tooltip("Walk mode: a step lands where the body will be when it lands plus this many seconds of its motion, at most " +
-             "walkStepReach metres ahead of the spot under the body. [test]")]
-    public float walkStepLead = 0.1f;
+    [Tooltip("Walk mode: a step lands this many seconds of the hips' motion ahead of the spot under the hips (the target " +
+             "follows the hips during the swing, so this is the lead at landing), at most walkStepReach metres. The old target " +
+             "added the step's own time as well and set boots about 0.3 m ahead at 0.5 m/s: the long diagonals. [test]")]
+    public float walkStepLead = 0.2f;
     public float walkStepReach = 0.35f;
     [Tooltip("Walk mode: after steps, once the body stands still, a boot further than this from its spot under the body " +
              "(or turned more than 10 degrees from it) is brought there, metres. [test]")]
     public float walkStepSettle = 0.04f;
+    [Tooltip("Walk mode body (headset run 2026-12-16: the body rocked side to side with the head): the hips follow the head " +
+             "tightly along the way it travels and through this low-pass across it, seconds, so head sway and bob do not " +
+             "rock the hips or make steps. [test]")]
+    public float walkSwayFilter = 0.35f;
+    [Tooltip("Walk mode body: standing, the hips stay over the boots and the torso leans towards the head for up to this " +
+             "much of the head's offset from the boots, metres; past it the hips are drawn along (and the boots step). [test]")]
+    public float walkLeanStand = 0.22f;
+    [Tooltip("Walk mode body: the same allowance once the trainee is walking (the hips go with the head), metres. [test]")]
+    public float walkLeanWalk = 0.04f;
+    [Tooltip("Walk mode body: standing, the part of a lean the hips themselves go with (the rest is the torso's lean), 0-1. [test]")]
+    [Range(0f, 1f)] public float walkHipFollow = 0.15f;
+    [Tooltip("Walk mode body: the body (hips, torso, boots) faces at most this far from the head's heading, degrees; a " +
+             "glance further turns it. [test]")]
+    public float walkBodyTurnMax = 60f;
+    [Tooltip("Walk mode body: a head turned further than this from the body for a while turns the body after it, degrees, " +
+             "over walkBodyFollowTime seconds. A glance round does not turn the body or make steps. [test]")]
+    public float walkBodyFollowFrom = 30f;
+    public float walkBodyFollowTime = 0.8f;
 
     [Header("Fall (DESIGN 6.3, 13.4)")]
     public FallVariant fallVariant = FallVariant.A;

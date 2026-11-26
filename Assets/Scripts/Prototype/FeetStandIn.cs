@@ -14,7 +14,7 @@ using UnityEngine;
 /// <see cref="Tremble"/> (DESIGN 14: sway) makes the boots and trouser legs tremble; only this stand-in shakes, the view,
 /// the rig and the horizon never move (12.8).
 ///
-/// Slice 3 (W2, docs/INTERACTION_PLAN.md): the torso is Torso_v4 (closed collar and shoulder yoke) and is stretched from
+/// Slice 3 (W2, docs/INTERACTION_PLAN.md): the torso is Torso_v5 (v8 kit: a jacket body with collar, same frame as v4) and is stretched from
 /// the level eye height, so the shoulders stay put when the head nods (supervisor decision B); its shoulder points
 /// (<see cref="ShoulderPoint"/>) carry the arms (<see cref="ArmRig"/>, posed at the end of each frame). In walk mode
 /// (`VoiceWaits`, with the settings wired) the boots are planted in the world and step by the support distance
@@ -50,6 +50,8 @@ public class FeetStandIn : MonoBehaviour
     [Tooltip("Walk mode (VoiceWaits) and its step numbers (slice 3, W2.4). Without it the glide steps of FixedFilm.")]
     [SerializeField] PrototypeSettings settings;
     public PrototypeSettings Settings { get => settings; set => settings = value; }
+    /// <summary>The head (the eye camera) the body stands under.</summary>
+    public Transform Head => head;
 
     [Tooltip("How far the head turns before the body turns with it, degrees. The body used to face wherever the head " +
              "looked, so looking to the side turned the boots across the plank (user, 2026-12-10).")]
@@ -165,12 +167,20 @@ public class FeetStandIn : MonoBehaviour
                 Quaternion turn = rig.rotation * Quaternion.Inverse(lastRigRotation);
                 bodyForward = Flat(turn * bodyForward, heading);
                 sceneForward = Flat(turn * sceneForward, heading);
+                // Walk mode: the filtered body points turn with the trainee about the head (the boots stay planted).
+                Vector3 pivot = head.position;
+                bodyPoint = pivot + turn * (bodyPoint - pivot);
+                hipPoint = pivot + turn * (hipPoint - pivot);
+                lastNeckPoint = pivot + turn * (lastNeckPoint - pivot);
+                travelVelocity = turn * travelVelocity;
+                quickVelocity = turn * quickVelocity;
             }
             else sceneForward = bodyForward = heading;
             lastRigRotation = rig.rotation;
         }
         if (placement != null) lastPlacements = placement.Placements;
-        Vector3 facing = BodyForward(heading, dt);
+        bool walkMode = WalkMode;
+        Vector3 facing = walkMode ? WalkFacing(heading, dt) : BodyForward(heading, dt);
 
         // Under the neck, a little behind it along the body's own facing. Placed behind the eyes along the head's
         // facing, the whole body slid forward by a hand's width on every nod and sideways with every turn of the head.
@@ -179,6 +189,22 @@ public class FeetStandIn : MonoBehaviour
         float floor = rig.position.y + surfaceOffset - (placement != null ? placement.Lift : 0f);
         // From the kick on (any drop) the boots go down with the rig from the first frame.
         bool falling = placement != null && placement.Drop > 0f;
+        // Walk mode: the hips are not bolted under the neck (headset run 2026-12-16: every sway of the head rocked the
+        // whole body and set the boots stepping one way then the other). They follow a filtered body point and stay over
+        // the boots while the trainee stands, the torso leaning to the head (WalkHips).
+        bool reseat = false;
+        if (walkMode)
+        {
+            reseat = WalkReseat(position, falling, dt);
+            if (reseat && !falling)
+            {
+                // Seated anew (start, re-placement, a jump): the body faces the head's way.
+                bodyForward = sceneForward = heading;
+                facing = heading;
+                position = neck - facing * (backOffset - NeckToEyeForward);
+            }
+            position = WalkHips(position, reseat, dt);
+        }
         position.y = falling ? floor : SurfaceY(plank, PlankBounds(), position, floor);
         transform.SetPositionAndRotation(position, Quaternion.LookRotation(facing, Vector3.up));
 
@@ -196,7 +222,7 @@ public class FeetStandIn : MonoBehaviour
         float speed = dt > 0f ? delta.magnitude / dt : 0f;
         if (speed > 0.05f && speed < 3f) carry = delta.normalized;
         carryLocal = transform.InverseTransformDirection(carry);
-        if (WalkMode) WalkSteps(position, facing, floor, falling, dt);
+        if (walkMode) WalkSteps(position, facing, floor, falling, reseat, dt);
         else
         {
             planted = false;
@@ -206,6 +232,8 @@ public class FeetStandIn : MonoBehaviour
         ApplyTremble(dt);
         // Hips from the neck's height (the eye height of a level head): a nod lowers the eyes by 15 cm, not the hips.
         PoseLegs(neck.y + NeckToEyeUp - position.y, head.position.y - position.y);
+        // The torso leans from the hips to the neck (a lean of the head is a lean of the body, not a slide of the hips).
+        LeanTorso(neck);
         // The arms last, from this frame's shoulders (slice 3, W2.3).
         if (!armsLooked) { arms = GetComponent<ArmRig>(); armsLooked = true; }
         if (arms != null) arms.Pose(this);
@@ -223,13 +251,15 @@ public class FeetStandIn : MonoBehaviour
     int walkPlacements = -1;
     // The boot in the air (-1: none), its start and end spots and yaws, its progress 0..1, and the time since a step ended.
     int walkStepping = -1, lastStepped = 1;
+    // The step in the air is a settle step: it aims at SettleCentre, without the lead.
+    bool walkSettling;
     Vector3 walkFrom, walkTo;
     float walkFromYaw, walkToYaw, walkProgress, walkSince = 10f;
     // Steps were taken and both boots are not yet back under the body: once it stands still they are brought there.
     bool settlePending;
     // The middle of the boots' rest spots under the body last frame, its smoothed speed, and how long it has stood still.
     Vector3 lastStance, stanceVelocity;
-    float stillFor;
+    float stillFor, bodyStillFor;
 
     // Walk-mode step geometry and filtering (not tuning values, so not in the settings): the body counts as standing below
     // StillSpeed (m/s) held for StillTime (s), its speed smoothed over SpeedSmoothing (s); a move faster than JumpSpeed
@@ -240,6 +270,190 @@ public class FeetStandIn : MonoBehaviour
     const float YawWeight = 0.003f, EvenMargin = 0.05f, SidewaysDot = 0.7f;
 
     static float Yaw(Vector3 flat) => Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+
+    // ---- Walk mode body: hips, facing, torso lean (headset run 2026-12-16) ----
+
+    // The filtered body point (under the neck, head sway taken out), the hips, the raw point under the neck last frame,
+    // its travel velocity (smoothed) and how much the trainee is walking (0 standing, 1 walking).
+    Vector3 bodyPoint, swayPoint, hipPoint, lastNeckPoint, travelVelocity, quickVelocity, lastHeading;
+    const float QuickSmoothing = 0.12f;
+    float walking, headSteady, headRate;
+    // The head holds its heading below SteadyRate (degrees per second); after SteadyAfter seconds the body's dead zone
+    // starts to shrink, gone after twice that, and the follow speeds up to SettledTime (s). Walking within WalkAlign degrees of the heading turns the body to the way
+    // it goes over AlignTime seconds.
+    // The body point counts as walking away from the boots past WalkFrom metres from their middle.
+    const float WalkFrom = 0.22f;
+    const float SteadyRate = 10f, SteadyAfter = 0.8f, SettledTime = 0.35f, WalkAlign = 40f, AlignTime = 0.3f, AlignSpeed = 0.2f;
+    // Travel faster than this (m/s) counts as travel for the filter's along/across split; the travel velocity is smoothed
+    // over TravelSmoothing (s); along the travel the body point follows within AlongTime (s), standing within StandTime;
+    // the hips are eased over HipTime (s). The torso leans at most MaxLean degrees: a person looking down bends mostly
+    // the neck (35 looked hunched over in the probe, 2026-12-17); the rest of the way to the head is the unseen neck.
+    const float TravelSpeed = 0.08f, TravelSmoothing = 0.5f, AlongTime = 0.05f, StandTime = 0.15f, HipTime = 0.08f, MaxLean = 13f;
+
+    /// <summary>The hips' point on the ground plane this frame (walk mode), world. Public for tests.</summary>
+    public Vector3 HipPoint => hipPoint;
+    /// <summary>The filtered body point (walk mode), world. Public for tests.</summary>
+    public Vector3 BodyPoint => bodyPoint;
+
+    /// <summary>
+    /// Walk mode: the body seats anew (both boots under it, the filters reset) at the start, after a re-placement, a jump
+    /// of the rig (faster than JumpSpeed: re-placement, the fall) and while falling.
+    /// </summary>
+    bool WalkReseat(Vector3 neckPoint, bool falling, float dt)
+    {
+        bool replaced = placement != null && placement.Placements != walkPlacements;
+        if (placement != null) walkPlacements = placement.Placements;
+        Vector3 flat = new Vector3(neckPoint.x, 0f, neckPoint.z);
+        bool jump = planted && dt > 0f && (flat - lastNeckPoint).magnitude / dt >= JumpSpeed;
+        return !planted || replaced || jump || falling;
+    }
+
+    static float Ease(float dt, float time) => time <= 0f ? 1f : 1f - Mathf.Exp(-dt / time);
+
+    /// <summary>
+    /// Walk mode hips (headset verdict 2026-12-16): from the point under the neck, (1) a body point that follows it tightly
+    /// along the way it travels and through walkSwayFilter across it, so head sway and bob are taken out; (2) the hips:
+    /// standing they stay over the boots, going with only walkHipFollow of the body point's offset from them while the
+    /// torso leans the rest, up to walkLeanStand; past that, and once walking (the allowance shrinks to walkLeanWalk),
+    /// they are drawn along behind the body point. The boots step for the hips, so a lean or a sway makes no step.
+    /// </summary>
+    Vector3 WalkHips(Vector3 neckPoint, bool reseat, float dt)
+    {
+        var c = settings;
+        Vector3 raw = new Vector3(neckPoint.x, 0f, neckPoint.z);
+        if (reseat || dt <= 0f || left == null || right == null)
+        {
+            bodyPoint = swayPoint = hipPoint = lastNeckPoint = raw;
+            travelVelocity = quickVelocity = Vector3.zero;
+            walking = 0f;
+            return new Vector3(raw.x, neckPoint.y, raw.z);
+        }
+        travelVelocity = Vector3.Lerp(travelVelocity, (raw - lastNeckPoint) / dt, Ease(dt, TravelSmoothing));
+        // The same over a short time, to notice setting off at once.
+        quickVelocity = Vector3.Lerp(quickVelocity, (raw - lastNeckPoint) / dt, Ease(dt, QuickSmoothing));
+        lastNeckPoint = raw;
+        float speed = travelVelocity.magnitude;
+        // Two stages of the same filter (a second-order low-pass across the travel): a 0.9 Hz sway of 3 cm comes through
+        // as about 6 mm.
+        swayPoint = Follow(swayPoint, raw, speed, dt);
+        bodyPoint = Follow(bodyPoint, swayPoint, speed, dt);
+
+        Vector3 feetMiddle = (left.position + right.position) * 0.5f;
+        feetMiddle.y = 0f;
+        Vector3 d = bodyPoint - feetMiddle;
+        float offset = d.magnitude;
+        // Walking: travelling, and further from the boots than a sway or a lean to look down goes (the headset run swayed
+        // the head 0.18 m to each side at about 0.4 Hz, as fast as a slow walk: speed alone cannot tell them apart).
+        float target = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.25f, speed)) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(WalkFrom, WalkFrom + 0.1f, offset));
+        // Setting off forward (the way the body faces) counts sooner, past a lean's reach (0.15 m): waiting for the full
+        // gate held the hips back until the head was 0.4 m ahead, and the first step left the other boot 0.35 m behind.
+        Vector3 facingNow = new Vector3(bodyForward.x, 0f, bodyForward.z);
+        float quick = quickVelocity.magnitude;
+        if (quick > AlignSpeed && facingNow.sqrMagnitude > 1e-6f && Vector3.Angle(quickVelocity, facingNow) < WalkAlign)
+            target = Mathf.Max(target, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.155f, 0.185f, offset)));
+        walking = Mathf.MoveTowards(walking, target, dt / 0.2f);
+        float allowance = Mathf.Lerp(c.walkLeanStand, c.walkLeanWalk, walking);
+        float k = Mathf.Clamp01(c.walkHipFollow);
+        Vector3 hipTarget = offset * (1f - k) <= allowance || offset < 1e-5f ? feetMiddle + d * k : bodyPoint - d / offset * allowance;
+        // Walking, the filters' lag along the travel is made up (the hips are not dragged behind the head).
+        hipTarget += travelVelocity * (2f * AlongTime + HipTime) * walking;
+        // The hips never burst ahead faster than the trainee travels (a lean turning into a walk eased them in at 0.8 m/s).
+        Vector3 hipStep = (hipTarget - hipPoint) * Ease(dt, HipTime);
+        hipPoint += Vector3.ClampMagnitude(hipStep, (speed * 1.1f + 0.08f) * dt);
+        // The hips stay between the boots: on one foot MidlineGap inside the planted boot, on both at least 0.02 m inside a
+        // boot (a boot within CrossedGap steps out, CrossedFoot). Hurrying sideways while the other boot swung, they passed over the
+        // planted one and the legs crossed (side-step, 2026-12-17).
+        Vector3 across = Vector3.Cross(Vector3.up, bodyForward);
+        if (!reseat && planted && across.sqrMagnitude > 1e-6f
+            && (walkStepping >= 0 || Vector3.Dot(plantedAt[1] - plantedAt[0], across) > 0f))
+        {
+            across.Normalize();
+            for (int foot = 0; foot < 2; foot++)
+            {
+                if (walkStepping == foot) continue;
+                float gap = walkStepping >= 0 ? MidlineGap : 0.02f;
+                float bootX = Vector3.Dot(plantedAt[foot] - hipPoint, across);
+                if (foot == 0 && bootX > -gap) hipPoint += across * (bootX + gap);
+                else if (foot == 1 && bootX < gap) hipPoint -= across * (gap - bootX);
+            }
+        }
+        return new Vector3(hipPoint.x, neckPoint.y, hipPoint.z);
+    }
+
+    /// <summary>One stage of the body point's filter: tight along the travel, walkSwayFilter across it, StandTime standing.</summary>
+    Vector3 Follow(Vector3 point, Vector3 goal, float speed, float dt)
+    {
+        Vector3 e = goal - point;
+        if (speed <= TravelSpeed) return point + e * Ease(dt, StandTime);
+        Vector3 way = travelVelocity / speed;
+        Vector3 along = way * Vector3.Dot(e, way);
+        return point + along * Ease(dt, AlongTime) + (e - along) * Ease(dt, settings.walkSwayFilter);
+    }
+
+    /// <summary>
+    /// Walk mode facing: the body keeps its way while the head looks round; a head more than walkBodyTurnMax away turns it
+    /// at once, and one held more than walkBodyFollowFrom away turns it after over walkBodyFollowTime. A glance makes no
+    /// rocking of the hips and no steps. Stick turns turn it with the rig (in Follow).
+    /// </summary>
+    Vector3 WalkFacing(Vector3 heading, float dt)
+    {
+        var c = settings;
+        if (bodyForward.sqrMagnitude < 0.5f || !planted) bodyForward = heading;
+        // How long the head has held its heading (turning slower than SteadyRate): a head that settles on a new heading
+        // brings the body round to face it fully (the dead zone shrinks), a glance that comes back does not.
+        float rate = dt > 0f && lastHeading.sqrMagnitude > 0.5f ? Mathf.Abs(Vector3.SignedAngle(lastHeading, heading, Vector3.up)) / dt : 0f;
+        lastHeading = heading;
+        // Smoothed over 0.2 s: a one-frame jitter of the heading is not a turn.
+        headRate = Mathf.Lerp(headRate, rate, Ease(dt, 0.2f));
+        headSteady = headRate < SteadyRate ? headSteady + dt : 0f;
+        float toHead = Vector3.SignedAngle(bodyForward, heading, Vector3.up);
+        float turn = 0f, most = Mathf.Max(1f, c.walkBodyTurnMax);
+        float settled = Mathf.Clamp01((headSteady - SteadyAfter) / SteadyAfter);
+        float from = Mathf.Clamp(c.walkBodyFollowFrom, 0f, most) * (1f - settled);
+        float followTime = Mathf.Lerp(c.walkBodyFollowTime, SettledTime, settled);
+        if (Mathf.Abs(toHead) > most) turn = toHead - Mathf.Sign(toHead) * most;
+        else if (Mathf.Abs(toHead) > from) turn = (toHead - Mathf.Sign(toHead) * from) * Ease(dt, followTime);
+        // Walking forward (within WalkAlign degrees of the head's heading, faster than AlignSpeed) the body faces the way
+        // it goes. Not gated on `walking`: in a steady gait the boots keep the body point near them, so that read 0 at
+        // 0.5 m/s and a trainee who turned the head and walked off kept the body at the clamp for 4 s (headset run, wall
+        // 150-155 s). A sway goes across the heading, so it never counts.
+        float speed = travelVelocity.magnitude;
+        if (speed > AlignSpeed)
+        {
+            Vector3 way = travelVelocity / speed;
+            if (Vector3.Angle(way, heading) < WalkAlign)
+                turn += (Vector3.SignedAngle(bodyForward, way, Vector3.up) - turn) * Ease(dt, AlignTime);
+        }
+        bodyForward = Quaternion.AngleAxis(turn, Vector3.up) * bodyForward;
+        bodyForward.y = 0f;
+        bodyForward.Normalize();
+        sceneForward = bodyForward;
+        return bodyForward;
+    }
+
+    /// <summary>
+    /// Leans the torso from the hips to the neck: in the upright pose the neck sits a little ahead of the torso's base, so
+    /// only a change of that (a lean of the head) tilts it, at most MaxLean degrees; the stretch keeps its top the same
+    /// distance under the neck along the lean. A nod (the head turning about the neck) changes nothing.
+    /// </summary>
+    void LeanTorso(Vector3 neck)
+    {
+        if (torso == null) return;
+        Vector3 local = transform.InverseTransformPoint(neck);
+        Vector3 basePoint = torso.localPosition;
+        Vector3 rest = new Vector3(0f, local.y - basePoint.y, backOffset - NeckToEyeForward - basePoint.z);
+        Vector3 now = local - basePoint;
+        if (rest.y < 0.05f || now.y < 0.05f) { torso.localRotation = Quaternion.identity; return; }
+        Quaternion tilt = Quaternion.FromToRotation(rest.normalized, now.normalized);
+        float angle = Quaternion.Angle(Quaternion.identity, tilt);
+        if (angle > MaxLean) tilt = Quaternion.Slerp(Quaternion.identity, tilt, MaxLean / angle);
+        torso.localRotation = tilt;
+        // The same vertical stretch as upright (PoseLegs), measured along the lean.
+        float upright = now.magnitude * rest.normalized.y;
+        float eye = basePoint.y + upright + NeckToEyeUp;
+        poseTorsoScale = TorsoScale(eye, basePoint.y);
+        torso.localScale = new Vector3(1f, poseTorsoScale, 1f);
+    }
 
     /// <summary>A boot's spot under the body (its rest spot turned with the body), on the ground plane.</summary>
     Vector3 RestSpot(int foot, Vector3 root, Quaternion body)
@@ -271,9 +485,10 @@ public class FeetStandIn : MonoBehaviour
         return Yaw(a + b);
     }
 
-    void BeginWalkStep(int foot, Vector3 to, float toYaw)
+    void BeginWalkStep(int foot, Vector3 to, float toYaw, bool settling = false)
     {
         walkStepping = foot;
+        walkSettling = settling;
         walkFrom = plantedAt[foot];
         walkFromYaw = plantedYaw[foot];
         walkTo = to;
@@ -291,34 +506,40 @@ public class FeetStandIn : MonoBehaviour
     /// once the body stands still, both boots are brought under it. A lean that stays inside the support distance moves
     /// no boot. Boots stand on the surface under each of them; from the kick they go down with the rig.
     /// </summary>
-    void WalkSteps(Vector3 root, Vector3 facing, float floor, bool falling, float dt)
+    void WalkSteps(Vector3 root, Vector3 facing, float floor, bool falling, bool reseat, float dt)
     {
         if (left == null || right == null) return;
         var c = settings;
         Quaternion body = Quaternion.LookRotation(facing, Vector3.up);
         float bodyYaw = Yaw(facing);
         Vector3 stance = (RestSpot(0, root, body) + RestSpot(1, root, body)) * 0.5f;
-        bool replaced = placement != null && placement.Placements != walkPlacements;
-        if (placement != null) walkPlacements = placement.Placements;
         Vector3 velocity = dt > 0f ? (stance - lastStance) / dt : Vector3.zero;
-        bool jump = planted && velocity.magnitude >= JumpSpeed;
         lastStance = stance;
-        if (!planted || replaced || jump || falling) Seat(root, body, bodyYaw);
+        if (reseat) Seat(root, body, bodyYaw);
         else
         {
             stanceVelocity = Vector3.Lerp(stanceVelocity, velocity, 1f - Mathf.Exp(-dt / SpeedSmoothing));
             stillFor = stanceVelocity.magnitude < StillSpeed ? stillFor + dt : 0f;
+            // The body point too (the hips hold over the boots through a sway, so they alone look still).
+            bodyStillFor = travelVelocity.magnitude < StillSpeed ? bodyStillFor + dt : 0f;
         }
         walkSince += dt;
-        Vector3 lead = Vector3.ClampMagnitude(stanceVelocity * (c.walkStepTime + c.walkStepLead), c.walkStepReach);
+        // How fast the body turns (a stick or head turn), smoothed: the boots pivot along with it and land a little ahead.
+        if (dt > 0f && !reseat) bodyYawRate = Mathf.Lerp(bodyYawRate, Mathf.DeltaAngle(lastBodyYaw, bodyYaw) / dt, 1f - Mathf.Exp(-dt / SpeedSmoothing));
+        else bodyYawRate = 0f;
+        lastBodyYaw = bodyYaw;
+        float yawLead = Mathf.Clamp(bodyYawRate * TurnLead, -MaxYawLead, MaxYawLead);
+        // The swing re-aims at the spot under the hips every frame, so the lead is only what is left at landing: the old
+        // target added the step's own time too and set the boot about 0.3 m ahead of the hips at 0.5 m/s.
+        Vector3 lead = Vector3.ClampMagnitude(stanceVelocity * c.walkStepLead, c.walkStepReach);
         lead.y = 0f;
 
         if (walkStepping >= 0)
         {
             // The boot in the air aims at its spot under the body as it is now (and the body's heading now): fixed at
             // lift-off, a held smooth turn left it about 40 degrees behind on landing, already past walkStepTurn.
-            walkTo = RestSpot(walkStepping, root, body) + lead;
-            walkToYaw = bodyYaw;
+            walkTo = walkSettling ? Land(walkStepping, SettleCentre(root, body), body, Vector3.zero) : Land(walkStepping, root, body, lead);
+            walkToYaw = bodyYaw + yawLead;
             walkProgress += dt / Mathf.Max(0.05f, c.walkStepTime);
             if (walkProgress >= 1f)
             {
@@ -331,15 +552,43 @@ public class FeetStandIn : MonoBehaviour
         if (walkStepping < 0 && !falling)
         {
             Vector3 middle = (plantedAt[0] + plantedAt[1]) * 0.5f;
-            bool past = (stance - middle).magnitude > c.walkStepThreshold;
-            bool turned = Mathf.Abs(Mathf.DeltaAngle(StanceYaw(), bodyYaw)) > c.walkStepTurn;
-            if (past || (turned && walkSince >= c.walkStepPause))
+            // Past: the middle of the boots, or one boot, further than the threshold from where it stands under the hips
+            // (a boot left behind by walking steps before the leg reaches a long diagonal).
+            bool past = (stance - middle).magnitude > c.walkStepThreshold
+                        || Mathf.Max(OffSpot(0, root, body), OffSpot(1, root, body)) > c.walkStepThreshold;
+            bool turned = Mathf.Abs(Mathf.DeltaAngle(StanceYaw(), bodyYaw)) > c.walkStepTurn
+                          // Turning steadily, a boot TurnStepOff degrees behind steps at once (a held stick turn left the
+                          // boots up to 59 degrees behind the body).
+                          || (Mathf.Abs(bodyYawRate) > TurningRate && YawOff(root, body, bodyYaw) > TurnStepOff);
+            // Walking: the next boot lifts as soon as the other is down once it is half the threshold off its spot, as
+            // in a real gait (one boot waiting out the whole threshold while the other swung left it 0.4 m behind).
+            bool trailing = stanceVelocity.magnitude > WalkingSpeed
+                            && Mathf.Max(OffSpot(0, root, body), OffSpot(1, root, body)) > 0.5f * c.walkStepThreshold;
+            // A planted boot that ended up on the wrong side of the hips' midline (a turn, a side lean) steps out.
+            // Moving sideways a boot steps out sooner (it lifts before the hips reach it); standing, only a boot past
+            // the midline (the hips stop 0.02 m inside a boot, WalkHips, so a sway makes no steps).
+            bool sidewaysTravel = Mathf.Abs(Vector3.Dot(stanceVelocity, body * Vector3.right)) > WalkingSpeed;
+            int crossed = CrossedFoot(root, body, sidewaysTravel ? CrossedGap : 0.01f);
+            if (past || trailing || crossed >= 0 || (turned && walkSince >= c.walkStepPause))
             {
                 float Off(int i) => (plantedAt[i] - (RestSpot(i, root, body) + lead)).magnitude
                                     + YawWeight * Mathf.Abs(Mathf.DeltaAngle(plantedYaw[i], bodyYaw));
                 float off0 = Off(0), off1 = Off(1);
                 int foot;
-                if (Mathf.Abs(off0 - off1) > EvenMargin) foot = off0 > off1 ? 0 : 1;
+                Vector3 acrossBody = body * Vector3.right;
+                float sidewaysNow = stanceVelocity.magnitude > StillSpeed ? Vector3.Dot(stanceVelocity.normalized, acrossBody) : 0f;
+                int leadSide = sidewaysNow > SidewaysDot ? 1 : sidewaysNow < -SidewaysDot ? 0 : -1;
+                if (leadSide >= 0)
+                {
+                    // A side-step: the boot further behind along the motion steps; even, the boot on the side of the
+                    // motion leads and the other is brought after it (the trailing boot first let the hips pass over
+                    // the leading one: the legs crossed).
+                    Vector3 toward = acrossBody * (leadSide == 1 ? 1f : -1f);
+                    float ahead0 = Vector3.Dot(plantedAt[0] - RestSpot(0, root, body), toward);
+                    float ahead1 = Vector3.Dot(plantedAt[1] - RestSpot(1, root, body), toward);
+                    foot = Mathf.Abs(ahead0 - ahead1) < EvenMargin ? leadSide : ahead0 < ahead1 ? 0 : 1;
+                }
+                else if (Mathf.Abs(off0 - off1) > EvenMargin) foot = off0 > off1 ? 0 : 1;
                 else
                 {
                     // Even: sideways the boot on the side of the motion leads; else the one that did not step last.
@@ -347,18 +596,35 @@ public class FeetStandIn : MonoBehaviour
                     float sideways = stanceVelocity.sqrMagnitude > 1e-4f ? Vector3.Dot(stanceVelocity.normalized, across) : 0f;
                     foot = Mathf.Abs(sideways) > SidewaysDot ? (sideways > 0f ? 1 : 0) : 1 - lastStepped;
                 }
-                BeginWalkStep(foot, RestSpot(foot, root, body) + lead, bodyYaw);
+                // Turning fast (a stick or head turn), the boot further round behind the body pivots: chosen by distance the
+                // same boot stepped twice running while the other stayed 90 degrees behind.
+                if (Mathf.Abs(bodyYawRate) > TurningRate && travelVelocity.magnitude < AlignSpeed)
+                {
+                    float yaw0 = Mathf.Abs(Mathf.DeltaAngle(plantedYaw[0], bodyYaw)), yaw1 = Mathf.Abs(Mathf.DeltaAngle(plantedYaw[1], bodyYaw));
+                    foot = Mathf.Abs(yaw0 - yaw1) < 5f ? 1 - lastStepped : yaw0 > yaw1 ? 0 : 1;
+                }
+                if (crossed >= 0) foot = crossed;
+                BeginWalkStep(foot, Land(foot, root, body, lead), bodyYaw);
                 settlePending = true;
             }
-            else if (settlePending && stillFor >= StillTime && walkSince >= c.walkStepPause)
+            else if (walkSince >= c.walkStepPause && Mathf.Abs(bodyYawRate) <= TurningRate
+                     && ((settlePending && stillFor >= StillTime && bodyStillFor >= StillTime)
+                         // A turn that is over: the hips still drift as the body swings round behind the head.
+                         || (YawOff(root, body, bodyYaw) > SettleYaw + 4f && BodyCaughtUp(body) && stanceVelocity.magnitude < WalkingSpeed)))
             {
-                float Away(int i) => (plantedAt[i] - RestSpot(i, root, body)).magnitude;
-                int far = Away(0) >= Away(1) ? 0 : 1;
+                Vector3 under = SettleCentre(root, body);
+                // Measured to where the boot would land (kept on its side and on the plank), so a spot it cannot reach
+                // does not keep it stepping.
+                float Away(int i) => (plantedAt[i] - Land(i, under, body, Vector3.zero)).magnitude;
+                // The boot further off its spot, its turn counted too (by distance alone the same boot kept settling
+                // while the other stayed 38 degrees behind a body still turning).
+                float Off(int i) => Away(i) + YawWeight * Mathf.Abs(Mathf.DeltaAngle(plantedYaw[i], bodyYaw));
+                int far = Off(0) >= Off(1) ? 0 : 1;
                 int other = 1 - far;
                 bool farOff = Away(far) > c.walkStepSettle || Mathf.Abs(Mathf.DeltaAngle(plantedYaw[far], bodyYaw)) > SettleYaw;
                 bool otherOff = Away(other) > c.walkStepSettle || Mathf.Abs(Mathf.DeltaAngle(plantedYaw[other], bodyYaw)) > SettleYaw;
-                if (farOff) BeginWalkStep(far, RestSpot(far, root, body), bodyYaw);
-                else if (otherOff) BeginWalkStep(other, RestSpot(other, root, body), bodyYaw);
+                if (farOff) BeginWalkStep(far, Land(far, under, body, Vector3.zero), bodyYaw, true);
+                else if (otherOff) BeginWalkStep(other, Land(other, under, body, Vector3.zero), bodyYaw, true);
                 else settlePending = false;
             }
         }
@@ -366,6 +632,93 @@ public class FeetStandIn : MonoBehaviour
 
         PlaceWalking(left, leftRest, leftRestRotation, 0, floor, falling);
         PlaceWalking(right, rightRest, rightRestRotation, 1, floor, falling);
+    }
+
+    // Hips faster than WalkingSpeed (m/s) are walking: boots lift in turn without waiting out the threshold.
+    const float WalkingSpeed = 0.15f;
+
+    /// <summary>The planted boot that stands on the wrong side of the hips' midline (more crossed first), or -1.</summary>
+    int CrossedFoot(Vector3 root, Quaternion body, float gap)
+    {
+        Vector3 flatRoot = new Vector3(root.x, 0f, root.z);
+        Quaternion toBody = Quaternion.Inverse(body);
+        float l = (toBody * (plantedAt[0] - flatRoot)).x, r = (toBody * (plantedAt[1] - flatRoot)).x;
+        float overL = l + gap, overR = gap - r;
+        if (overL <= 0f && overR <= 0f) return -1;
+        return overL >= overR ? 0 : 1;
+    }
+
+    /// <summary>The larger turn of a planted boot from the body's heading, degrees (a body still turning after the last
+    /// settle step brings the boots round once more).</summary>
+    float YawOff(Vector3 root, Quaternion body, float bodyYaw) =>
+        Mathf.Max(Mathf.Abs(Mathf.DeltaAngle(plantedYaw[0], bodyYaw)), Mathf.Abs(Mathf.DeltaAngle(plantedYaw[1], bodyYaw)));
+
+    /// <summary>
+    /// The head has held its heading past SteadyAfter and the body has turned to within SettleYaw of it: a turn that is
+    /// over, so the boots come round to it. A glance swept to and fro never gets here (the body does not catch up).
+    /// </summary>
+    bool BodyCaughtUp(Quaternion body) =>
+        headSteady > SteadyAfter && lastHeading.sqrMagnitude > 0.5f
+        && Vector3.Angle(Vector3.ProjectOnPlane(body * Vector3.forward, Vector3.up), lastHeading) < SettleYaw;
+
+    /// <summary>
+    /// Where settle steps aim: under the body point, not under the hips. The hips hold over the boots (WalkHips), so
+    /// measured from them the boots were always nearly home: a stance left off-centre by a side-step never came back, and
+    /// after a walk the hips rested 7 cm ahead of the body (a back lean). Settle steps only follow real steps, and wait
+    /// for the body point to be still, so a lean to look down is not chased.
+    /// </summary>
+    Vector3 SettleCentre(Vector3 root, Quaternion body) => new Vector3(bodyPoint.x, root.y, bodyPoint.z);
+
+    // Turning faster than TurningRate (deg/s) a boot TurnStepOff degrees off the body steps; a landing boot leads the
+    // turn by its rate times TurnLead (s), at most MaxYawLead degrees.
+    const float TurningRate = 30f, TurnStepOff = 6f, TurnLead = 0.45f, MaxYawLead = 40f;
+    float lastBodyYaw, bodyYawRate;
+
+    float OffSpot(int foot, Vector3 root, Quaternion body) => (plantedAt[foot] - RestSpot(foot, root, body)).magnitude;
+
+    // A landing boot keeps to its own side of the body: at least MidlineGap from the hips' midline and StanceGap from the
+    // other boot, in the body's axes, so the legs never cross (headset run 2026-12-16). BootHalfWidth keeps a boot on the
+    // plank's top while the hips are over the plank.
+    const float MidlineGap = 0.05f, StanceGap = 0.14f, BootHalfWidth = 0.055f;
+    // Moving sideways, a planted boot nearer the midline than CrossedGap (or past it) counts as crossed and steps out.
+    const float CrossedGap = 0.04f;
+
+    /// <summary>
+    /// Where a stepping boot lands: its spot under the hips plus the lead, kept on its own side of the body and of the
+    /// other boot, and on the plank's top while the hips are over the plank.
+    /// </summary>
+    Vector3 Land(int foot, Vector3 root, Quaternion body, Vector3 lead)
+    {
+        Vector3 p = RestSpot(foot, root, body) + lead;
+        Vector3 flatRoot = new Vector3(root.x, 0f, root.z);
+        Quaternion toBody = Quaternion.Inverse(body);
+        Vector3 local = toBody * (p - flatRoot);
+        Vector3 other = toBody * (plantedAt[1 - foot] - flatRoot);
+        float side = foot == 0 ? -1f : 1f;
+        local.x = side * Mathf.Max(side * local.x, MidlineGap, side * other.x + StanceGap);
+        p = flatRoot + body * local;
+        p.y = 0f;
+        return OnPlankTop(p, flatRoot);
+    }
+
+    /// <summary>A boot spot pulled onto the plank's top (sideways) while the hips are over the plank. Public for tests.</summary>
+    Vector3 OnPlankTop(Vector3 p, Vector3 hips)
+    {
+        if (plank == null) return p;
+        Bounds b = PlankBounds();
+        Vector3 scale = plank.lossyScale;
+        float sx = Mathf.Max(1e-4f, Mathf.Abs(scale.x));
+        Vector3 localHips = plank.InverseTransformPoint(new Vector3(hips.x, plank.position.y, hips.z));
+        Vector3 local = plank.InverseTransformPoint(new Vector3(p.x, plank.position.y, p.z));
+        float halfWidth = b.extents.x;
+        bool hipsOver = Mathf.Abs(localHips.x - b.center.x) <= halfWidth + BootHalfWidth / sx
+                        && localHips.z > b.min.z && localHips.z < b.max.z;
+        bool bootAlong = local.z > b.min.z - 0.05f / Mathf.Max(1e-4f, Mathf.Abs(scale.z)) && local.z < b.max.z;
+        if (!hipsOver || !bootAlong) return p;
+        float limit = Mathf.Max(0f, halfWidth - BootHalfWidth / sx);
+        local.x = Mathf.Clamp(local.x, b.center.x - limit, b.center.x + limit);
+        Vector3 world = plank.TransformPoint(local);
+        return new Vector3(world.x, 0f, world.z);
     }
 
     void PlaceWalking(Transform boot, Vector3 rest, Quaternion restRotation, int foot, float floor, bool falling)
@@ -522,11 +875,11 @@ public class FeetStandIn : MonoBehaviour
 
     /// <summary>
     /// Height over the hip joints, at scale 1, that the stretch keeps TorsoClearance under the eyes (Tools/Blender/boots.py
-    /// torso v3's top). Torso_v4 keeps it: its yoke and closed collar rise above it to mesh y 0.736, behind the eyes.
+    /// torso v3's top). Torso_v4 and v5 keep it: the collar rises above it, behind the eyes.
     /// </summary>
     public const float TorsoTop = 0.50f;
     /// <summary>
-    /// The shoulder joints in Torso_v4's mesh space (its empties ShoulderR at (+0.19, 0.636, 0.055), ShoulderL mirrored;
+    /// The shoulder joints in Torso_v5's mesh space (as v4's) (its empties ShoulderR at (+0.19, 0.636, 0.055), ShoulderL mirrored;
     /// Tools/Blender/gloves.py, read from the FBX), so they follow the torso's stretch and turn with the body. Only the
     /// mesh is loaded in the scene, so the empties live here. At the reference trainee (level eye 1.65 m) 0.18 m under the eyes.
     /// </summary>
