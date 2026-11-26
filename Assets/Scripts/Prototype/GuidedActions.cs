@@ -531,11 +531,14 @@ public class GuidedActions : MonoBehaviour
         return Vector3.Angle(head.forward, target.position - head.position) <= maxAngle + AngleSlack;
     }
 
-    /// <summary>W3: the harness is in a hand and the head looks within harnessLookAngle of its centre.</summary>
+    /// <summary>
+    /// W3: the harness is in a hand and the head looks within harnessLookAngle of it: of its centre, or since harness v3
+    /// of the nearest point of its hanging line from the hand's grip down to its lowest strap (<see cref="HarnessGrab.LookAngle"/>).
+    /// </summary>
     bool LooksAtHeldHarness()
     {
         if (head == null || harness == null || !harness.Held) return false;
-        return Vector3.Angle(head.forward, harness.Centre - head.position) <= Cfg.harnessLookAngle + AngleSlack;
+        return harness.LookAngle(head.position, head.forward) <= Cfg.harnessLookAngle + AngleSlack;
     }
 
     bool LooksAtWrist()

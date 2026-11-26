@@ -2,30 +2,42 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// The harness on the pallets, to take, look at and put back (docs/INTERACTION_PLAN.md, build contract slice 3, W3).
-/// No physics engine: taking, following, settling and the fall are written out here, like the rest of the film.
+/// The harness on the pallets, to take, look at and put back (docs/INTERACTION_PLAN.md, build contract slice 3, W3;
+/// harness v3 of 2026-12-17). No physics engine: taking, following, settling and the fall are written out here, like the
+/// rest of the film.
+///
+/// Two models (harness v3): the resting heap (<see cref="Target"/>, a plain mesh lying on the pallets, a child of the
+/// stack) and the held harness (<see cref="HeldModel"/>, a skinned mesh hanging from its dorsal D-ring, with a
+/// `GripPoint` at the ring and strap bone chains under `Root`). Only one is shown at a time. Without a held model (test
+/// stand-ins) the resting model itself is carried with the offset it had when taken, as before v3.
 ///
 /// - Take: a hand trigger or an index trigger goes down on a controller whose glove palm is within harnessReach
-///   (0.15 m) of the harness, or a tracked hand's index pinch passes harnessPinch (0.8) that close. The distance is to
-///   the nearest point of the harness's own mesh box (its local bounds, turned with it), not to a world box, which
-///   grows once the harness is turned. The hands are the guided actions' (<see cref="GuidedActions.TryGetHand"/>: test
-///   override, tracked hand, then the glove on a held controller). The other hand can take it over the same way.
+///   (0.2 m) of the harness, or a tracked hand's index pinch passes harnessPinch (0.8) that close. An input already down
+///   when the hand comes into reach also takes it once the hand has stayed in reach harnessArriveHold (0.3 s) with that
+///   input still down (a grip squeezed on the way); after the harness slipped from or was dropped by a hand, that hand's
+///   input must come up first. The distance is to the nearest point of the shown model's own mesh box (local bounds,
+///   turned with it; the skinned mesh's bind-pose box for the held one). The hands are the guided actions' (<see
+///   cref="GuidedActions.TryGetHand"/>: test override, tracked hand, then the glove on a held controller). The other hand
+///   can take it over the same way.
 /// - Only while the film allows it (<see cref="Allowed"/>: a VoiceWaits run; never in FixedFilm, Idle or a pause) and
-///   only in its window on the clock, from the `harness` cue until `nobody` (the contract's window of `harness`). The
-///   clock stands at 41.1 s while the voice waits for it, inside the window, and everything here runs on frame time, so
-///   it works during that wait.
-/// - Held: it follows that hand with the offset it had when taken, so it can be turned and looked at. It goes when the
+///   only in its window on the clock, from the `harness` cue until `nobody`. The clock stands at 41.1 s while the voice
+///   waits for it, inside the window, and everything here runs on frame time, so it works during that wait.
+/// - Held (v3): the resting heap is hidden and the held harness shown with its GripPoint at the palm centre (not below
+///   the surface under it), upright: its yaw follows the hand's fingers, pitch and roll do not; its back faces the
+///   trainee, turned harnessHeldTurn (35 degrees) round so it reads as a 3D object. Within 0.25 m of the surface under
+///   it, it tips over to lie the way the heap lies (flat 0.03 m over it), so taking it off the heap starts flat. The strap chains swing
+///   (<see cref="HarnessStraps"/>) and rest on the pallets, plank or slab rather than sink into them. It goes when the
 ///   input that took it is let go.
-/// - Let go with its pivot within harnessReturnDistance (0.4 m) of the pallet top (the nearest point of the stack's top
-///   face; without a stack, of its pose there): it settles back to its pose on the pallets over harnessSettleTime (0.3 s). Anywhere else it falls straight down (gravity, from rest) to the surface
-///   under it and lies flat (its pose on the pallets, turned only about the vertical): the pallet stack's top, the
-///   plank's top (<see cref="PlankMotion.TopAt"/>, followed while it lies there), the slab (the start spot's height),
-///   or over the gap the street (slabHeight lower), where it is hidden harnessGoneAfter (2 s) after it was let go.
-///   It lies on its pivot, which is where it touches the pallets; the straps that hang down the pallets' face then go
-///   into the surface under it.
+/// - Let go with its grip point (v3; the pivot before) within harnessReturnDistance (0.4 m) of the pallet top: it settles
+///   over harnessSettleTime (0.3 s) until its GripPoint lies where the heap's does, flat as the heap, its straps on the
+///   pallets, then the heap is shown in its place. Anywhere else it falls straight down (gravity, from rest), turning to
+///   lie flat, until its GripPoint is at the heap's grip height over the surface under it; there the heap is shown with
+///   its GripPoint at that spot (its pose on the pallets turned only about the vertical): on the pallet stack's top, the
+///   plank's top (<see cref="PlankMotion.TopAt"/>, followed while it lies there), the slab (the start spot's height), or
+///   over the gap the street (slabHeight lower), where it is hidden harnessGoneAfter (2 s) after it was let go.
 /// - Still held when the clock reaches `must_cross`: it slips from the hand and falls the same way. It can be taken
 ///   again with a fresh press until `nobody`; still held then (the window's end) it drops the same way.
-/// - <see cref="ResetHarness"/> (Idle, restart): back on the pallets, shown.
+/// - <see cref="ResetHarness"/> (Idle, restart): the heap back on the pallets, shown; the held model hidden.
 /// The harness lightning at `harness` lights it wherever it is: the flash is a global shader value (_LightningFlash).
 /// Tests drive it without a headset: <see cref="HandOverride"/>, <see cref="InputOverride"/> and <see cref="Step"/>.
 /// </summary>
@@ -50,8 +62,10 @@ public class HarnessGrab : MonoBehaviour
 
     [SerializeField] PrototypeSettings settings;
     [SerializeField] CueTimeline timeline;
-    [Tooltip("The harness model, a child of its pallet stack (its pose there at the first frame is the rest pose).")]
+    [Tooltip("The resting harness (the heap), a child of its pallet stack (its pose there at the first frame is the rest pose).")]
     [SerializeField] Transform harness;
+    [Tooltip("The held harness (v3): a skinned model hanging from its GripPoint, strap chains under its Root. Hidden until taken.")]
+    [SerializeField] Transform heldModel;
     [Tooltip("Where the hands are: the guided actions' hands (tracked hand, else the glove on a held controller).")]
     [SerializeField] GuidedActions actions;
     [Tooltip("The tracked hands, for the index pinch.")]
@@ -65,6 +79,25 @@ public class HarnessGrab : MonoBehaviour
     // Input bits per hand.
     const int HandBit = 1, IndexBit = 2, PinchBit = 4;
     const float Slack = 1e-4f;
+    /// <summary>The held harness's grip stays this far above the surface under the hand, metres.</summary>
+    const float GripClearance = 0.03f;
+    /// <summary>Under this height of the grip over the surface below it the held harness starts to lie down, metres.</summary>
+    const float LowHang = 0.25f;
+    /// <summary>The grip moving further than this in one frame is a jump of the hand, not a motion, metres.</summary>
+    const float JumpDistance = 0.4f;
+    /// <summary>
+    /// The held harness turning further than this in one frame is a snap (tracking), not a motion of the wrist (1,440
+    /// degrees a second at 72 fps): the straps are carried round with it instead of whipped. Degrees.
+    /// </summary>
+    const float TurnJump = 20f;
+    /// <summary>After it comes to rest (put back, the held harness lying), the straps keep moving this long, seconds.</summary>
+    const float StrapsAfterRest = 2f;
+    /// <summary>While the film lays it down and it lies there, a strap point moves at most this fast (beyond being carried), m/s.</summary>
+    const float LaidDownStrapSpeed = 1.5f;
+    /// <summary>The straps' half thickness: how far above a surface their bone points stay, metres.</summary>
+    public const float StrapRadius = 0.012f;
+    /// <summary>A strap point in the pallets goes out through the top unless a side is nearer by more than this, metres.</summary>
+    const float TopBias = 0.02f;
 
     bool initialized;
     Vector3 restLocalPosition;
@@ -75,15 +108,32 @@ public class HarnessGrab : MonoBehaviour
     Renderer[] renderers = new Renderer[0];
     bool[] rendererShown = new bool[0];
 
+    // Harness v3: the held model, its grip and the heap's grip (each in its own model's frame), the strap chains.
+    Renderer[] heldRenderers = new Renderer[0];
+    Bounds heldBounds;
+    Transform heldGrip;
+    Vector3 heldGripPosition;
+    Quaternion heldGripRotation = Quaternion.identity;
+    Vector3 restGripPosition;
+    Quaternion restGripRotation = Quaternion.identity;
+    HarnessStraps straps;
+    bool swapped;
+    Vector3 heldForward = Vector3.forward;
+
     readonly int[] previous = new int[2];
     readonly int[] now = new int[2];
     readonly bool[] pinchOn = new bool[2];
+    readonly float[] arriveClock = new float[2];
+    readonly bool[] mustLift = new bool[2];
     int holder = -1;
     int holdMask;
     Vector3 offsetPosition;
     Quaternion offsetRotation = Quaternion.identity;
 
     float settleClock;
+    /// <summary>The held harness's upright pose in the hand last placed (its heading, for a fall).</summary>
+    Quaternion heldUpright = Quaternion.identity;
+    float restClock;
     Vector3 settleFrom;
     Quaternion settleFromRotation;
 
@@ -99,7 +149,10 @@ public class HarnessGrab : MonoBehaviour
 
     public PrototypeSettings Settings { get => settings; set => settings = value; }
     public CueTimeline Timeline { get => timeline; set => timeline = value; }
+    /// <summary>The resting harness (the heap on the pallets; without a held model, also the one carried).</summary>
     public Transform Target { get => harness; set { harness = value; initialized = false; } }
+    /// <summary>The held harness (v3), or null: then the resting model is carried.</summary>
+    public Transform HeldModel { get => heldModel; set { heldModel = value; initialized = false; } }
     public GuidedActions Actions { get => actions; set => actions = value; }
     public Transform StartSpot { get => startSpot; set => startSpot = value; }
     public PlankMotion Plank { get => plank; set => plank = value; }
@@ -123,15 +176,54 @@ public class HarnessGrab : MonoBehaviour
     public bool HeldInRight => holder == 1;
     /// <summary>Where the last fall ends or ended.</summary>
     public Surface LandsOn { get; private set; } = Surface.Slab;
+    /// <summary>The held model is the one shown (held, settling, falling, or put back and lying there; v3).</summary>
+    public bool HeldShown { get { Init(); return swapped; } }
+    /// <summary>The held harness's strap chains (v3), or null.</summary>
+    public HarnessStraps Straps { get { Init(); return straps; } }
 
-    /// <summary>The middle of the harness's own mesh box, in the world: what the gaze and the hint arrow aim at.</summary>
+    /// <summary>The middle of the shown model's own mesh box, in the world: what the gaze and the hint arrow aim at.</summary>
     public Vector3 Centre
     {
         get
         {
             Init();
+            if (swapped) return heldModel.TransformPoint(heldBounds.center);
             return harness != null ? harness.TransformPoint(localBounds.center) : transform.position;
         }
+    }
+
+    /// <summary>
+    /// The shown model's grip in the world: the held harness's GripPoint, the heap's GripPoint, or (no held model) the
+    /// carried model's pivot. Put back is measured from here.
+    /// </summary>
+    public Vector3 GripPosition
+    {
+        get
+        {
+            Init();
+            if (swapped) return heldGrip.position;
+            if (harness == null) return transform.position;
+            return heldModel != null ? harness.TransformPoint(restGripPosition) : harness.position;
+        }
+    }
+
+    /// <summary>
+    /// How far off a gaze the harness is, degrees: off its centre; while the held harness is shown, off the nearest of
+    /// six points on its hanging line, from the grip (in the hand) down to the bottom of its box (harness v3: the centre
+    /// hangs about 0.37 m under the hand, so a look at the hand and the top of the harness counts too).
+    /// </summary>
+    public float LookAngle(Vector3 eye, Vector3 forward)
+    {
+        Init();
+        if (!swapped) return Vector3.Angle(forward, Centre - eye);
+        Vector3 top = heldGripPosition, bottom = new Vector3(heldBounds.center.x, heldBounds.min.y, heldBounds.center.z);
+        float best = 180f;
+        for (int i = 0; i < 6; i++)
+        {
+            Vector3 p = heldModel.TransformPoint(Vector3.Lerp(top, bottom, i / 5f));
+            best = Mathf.Min(best, Vector3.Angle(forward, p - eye));
+        }
+        return best;
     }
 
     /// <summary>Its pose on the pallets, in the world.</summary>
@@ -154,6 +246,9 @@ public class HarnessGrab : MonoBehaviour
             return parent != null ? parent.rotation * restLocalRotation : restLocalRotation;
         }
     }
+
+    /// <summary>The heap's GripPoint at its pose on the pallets, in the world (the pivot without a held model).</summary>
+    public Vector3 RestGripPosition => RestPosition + RestRotation * (heldModel != null ? restGripPosition : Vector3.zero);
 
     /// <summary>Inside its window on the clock: from the `harness` cue until `nobody` (the clock holding at 41.1 s included).</summary>
     public bool InWindow
@@ -189,7 +284,7 @@ public class HarnessGrab : MonoBehaviour
 
     void Awake() => Init();
 
-    /// <summary>The rest pose, the harness's own mesh box and the pallet stack's, read once (lazily, as PlankMotion does).</summary>
+    /// <summary>The rest pose, the models' own mesh boxes and the pallet stack's, read once (lazily, as PlankMotion does).</summary>
     void Init()
     {
         if (initialized || harness == null) return;
@@ -202,21 +297,64 @@ public class HarnessGrab : MonoBehaviour
         for (int i = 0; i < renderers.Length; i++) rendererShown[i] = renderers[i].enabled;
         var stack = harness.parent;
         if (stack != null) stackBounds = MeshBox(stack, stack, harness, out hasStack);
+
+        swapped = false;
+        straps = null;
+        heldRenderers = new Renderer[0];
+        restGripPosition = Vector3.zero;
+        restGripRotation = Quaternion.identity;
+        if (heldModel == null) return;
+        var restGrip = FindDeep(harness, "GripPoint");
+        if (restGrip != null)
+        {
+            restGripPosition = harness.InverseTransformPoint(restGrip.position);
+            restGripRotation = Quaternion.Inverse(harness.rotation) * restGrip.rotation;
+        }
+        heldGrip = FindDeep(heldModel, "GripPoint");
+        if (heldGrip == null) heldGrip = heldModel;
+        heldGripPosition = heldModel.InverseTransformPoint(heldGrip.position);
+        heldGripRotation = Quaternion.Inverse(heldModel.rotation) * heldGrip.rotation;
+        heldBounds = MeshBox(heldModel, heldModel, null, out _);
+        heldRenderers = heldModel.GetComponentsInChildren<Renderer>(true);
+        var root = FindDeep(heldModel, "Root");
+        if (root != null)
+        {
+            straps = new HarnessStraps(heldModel, root, heldModel.GetComponentInChildren<SkinnedMeshRenderer>(true));
+            straps.Collide = CollideStrap;
+        }
+        SetHeldShown(false);
     }
 
-    /// <summary>The box round every mesh under root (but not under skip), in space's local frame.</summary>
+    static Transform FindDeep(Transform root, string name)
+    {
+        if (root.name == name) return root;
+        foreach (Transform c in root)
+        {
+            var found = FindDeep(c, name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The box round every mesh under root (but not under skip), in space's local frame: plain meshes and skinned ones
+    /// (their bind-pose mesh, in the renderer's own frame).
+    /// </summary>
     static Bounds MeshBox(Transform root, Transform space, Transform skip, out bool found)
     {
         found = false;
         var box = new Bounds(Vector3.zero, Vector3.zero);
-        foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
-            if (filter.sharedMesh == null || (skip != null && filter.transform.IsChildOf(skip))) continue;
-            var b = filter.sharedMesh.bounds;
+            if (skip != null && r.transform.IsChildOf(skip)) continue;
+            Mesh mesh = r is SkinnedMeshRenderer skinned ? skinned.sharedMesh
+                : r.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+            if (mesh == null) continue;
+            var b = mesh.bounds;
             for (int i = 0; i < 8; i++)
             {
                 var corner = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
-                var p = space.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                var p = space.InverseTransformPoint(r.transform.TransformPoint(corner));
                 if (!found) { box = new Bounds(p, Vector3.zero); found = true; }
                 else box.Encapsulate(p);
             }
@@ -224,12 +362,14 @@ public class HarnessGrab : MonoBehaviour
         return box;
     }
 
-    /// <summary>Distance from a world point to the nearest point of the harness's own mesh box, metres.</summary>
+    /// <summary>Distance from a world point to the nearest point of the shown model's own mesh box, metres.</summary>
     public float DistanceTo(Vector3 point)
     {
         Init();
         if (harness == null) return float.PositiveInfinity;
-        Vector3 nearest = harness.TransformPoint(localBounds.ClosestPoint(harness.InverseTransformPoint(point)));
+        Transform space = swapped ? heldModel : harness;
+        Bounds box = swapped ? heldBounds : localBounds;
+        Vector3 nearest = space.TransformPoint(box.ClosestPoint(space.InverseTransformPoint(point)));
         return Vector3.Distance(nearest, point);
     }
 
@@ -241,6 +381,8 @@ public class HarnessGrab : MonoBehaviour
         holdMask = 0;
         previous[0] = previous[1] = 0;
         pinchOn[0] = pinchOn[1] = false;
+        arriveClock[0] = arriveClock[1] = 0f;
+        mustLift[0] = mustLift[1] = false;
         goneClock = 0f;
         toStreet = false;
         onPlank = false;
@@ -249,6 +391,8 @@ public class HarnessGrab : MonoBehaviour
         if (harness == null) return;
         harness.localPosition = restLocalPosition;
         harness.localRotation = restLocalRotation;
+        swapped = false;
+        SetHeldShown(false);
         SetShown(true);
     }
 
@@ -266,7 +410,11 @@ public class HarnessGrab : MonoBehaviour
         Init();
         if (harness == null || (timeline != null && timeline.Paused)) return;
         var c = Cfg;
-        for (int side = 0; side < 2; side++) now[side] = ReadInput(side == 1, c);
+        for (int side = 0; side < 2; side++)
+        {
+            now[side] = ReadInput(side == 1, c);
+            if (now[side] == 0) mustLift[side] = false;
+        }
 
         // `must_cross`: the film calls Slip on the cue; the clock passing it here does the same without a film.
         float clock = timeline != null && timeline.Running ? timeline.Time : float.NaN;
@@ -282,26 +430,64 @@ public class HarnessGrab : MonoBehaviour
             // The right hand first when both go down in the same frame.
             for (int side = 1; side >= 0; side--)
             {
+                if (Held && holder == side) { arriveClock[side] = 0f; continue; }
+                HandFrame frame = default;
+                bool inReach = now[side] != 0 && TryHand(side == 1, out frame) && DistanceTo(frame.PalmCentre) <= c.harnessReach + Slack;
+                if (!inReach) { arriveClock[side] = 0f; continue; }
                 int down = now[side] & ~previous[side];
-                if (down == 0 || (Held && holder == side)) continue;
-                if (!TryHand(side == 1, out HandFrame frame) || DistanceTo(frame.PalmCentre) > c.harnessReach + Slack) continue;
-                Take(side, down, frame);
-                break;
+                if (down != 0)
+                {
+                    Take(side, down, frame);
+                    break;
+                }
+                // Already down when the hand came into reach: takes after harnessArriveHold in reach; only off the
+                // pallets or the ground (taking it over from the other hand needs a fresh press).
+                if (mustLift[side] || Held) continue;
+                arriveClock[side] += dt;
+                if (arriveClock[side] >= c.harnessArriveHold - Slack)
+                {
+                    Take(side, now[side], frame);
+                    break;
+                }
             }
         }
+        else arriveClock[0] = arriveClock[1] = 0f;
         previous[0] = now[0];
         previous[1] = now[1];
 
         switch (Current)
         {
-            case Pose.Held: Follow(); break;
+            case Pose.Held: Follow(dt, c); break;
             case Pose.Settling: Settle(dt, c); break;
+            case Pose.Resting:
+                // The held harness put back: its straps finish falling onto the pallets, then stop (no cost at rest).
+                if (swapped && restClock < StrapsAfterRest)
+                {
+                    restClock += dt;
+                    TickStraps(dt, c);
+                }
+                break;
             case Pose.Falling: Fall(dt, c); break;
             case Pose.Lying:
                 if (onPlank && plank != null)
                 {
                     Vector3 p = harness.position;
                     harness.position = new Vector3(p.x, plank.TopAt(p), p.z);
+                    if (swapped)
+                    {
+                        // The held harness rides the plank's top too, its straps carried with it.
+                        Vector3 g = heldGrip.position;
+                        Vector3 fromPosition = heldModel.position;
+                        Quaternion fromRotation = heldModel.rotation;
+                        SetHeldGrip(new Vector3(g.x, plank.TopAt(g) + restGripPosition.y, g.z), heldModel.rotation);
+                        if ((heldModel.position - fromPosition).sqrMagnitude > 1e-12f) straps?.Carry(fromPosition, fromRotation);
+                    }
+                }
+                // The held harness fallen there: its straps finish settling, then stop.
+                if (swapped && restClock < StrapsAfterRest)
+                {
+                    restClock += dt;
+                    TickStraps(dt, c);
                 }
                 break;
         }
@@ -312,6 +498,8 @@ public class HarnessGrab : MonoBehaviour
             {
                 Current = Pose.Gone;
                 SetShown(false);
+                SetHeldShown(false);
+                swapped = false;
             }
         }
     }
@@ -357,36 +545,179 @@ public class HarnessGrab : MonoBehaviour
 
     void Take(int side, int mask, HandFrame frame)
     {
+        // Taken over by the other hand: the first must let go before it can take it back.
+        if (holder >= 0 && holder != side) mustLift[holder] = true;
         holder = side;
         holdMask = mask;
+        arriveClock[0] = arriveClock[1] = 0f;
         toStreet = false;
         goneClock = 0f;
         onPlank = false;
+        Current = Pose.Held;
+        if (heldModel != null)
+        {
+            if (!swapped)
+            {
+                swapped = true;
+                SetShown(false);
+                SetHeldShown(true);
+                heldForward = Vector3.zero;
+                PlaceHeld(frame, Cfg);
+                straps?.Reset();
+            }
+            else
+            {
+                // Taken up again where it lay: the grip comes to the palm and the straps come along with the harness.
+                Vector3 fromPosition = heldModel.position;
+                Quaternion fromRotation = heldModel.rotation;
+                PlaceHeld(frame, Cfg);
+                straps?.Carry(fromPosition, fromRotation, true, true);
+            }
+            return;
+        }
         Quaternion hand = HandRotation(frame);
         Quaternion inverse = Quaternion.Inverse(hand);
         offsetPosition = inverse * (harness.position - frame.Wrist);
         offsetRotation = inverse * harness.rotation;
-        Current = Pose.Held;
     }
 
-    void Follow()
+    void Follow(float dt, PrototypeSettings c)
     {
         // A hand lost for a moment (tracking) leaves the harness where it was; letting go of the input drops it.
-        if (!TryHand(holder == 1, out HandFrame frame)) return;
-        Quaternion hand = HandRotation(frame);
-        harness.SetPositionAndRotation(frame.Wrist + hand * offsetPosition, hand * offsetRotation);
+        if (TryHand(holder == 1, out HandFrame frame))
+        {
+            if (swapped)
+            {
+                Vector3 before = heldGrip.position;
+                Vector3 fromPosition = heldModel.position;
+                Quaternion fromRotation = heldModel.rotation;
+                PlaceHeld(frame, c);
+                // The hand jumped (tracking lost and found far away): the straps start again hanging, not flung.
+                if ((heldGrip.position - before).sqrMagnitude > JumpDistance * JumpDistance) straps?.Reset();
+                // The hand's turn snapped: the straps go round with it.
+                else if (Quaternion.Angle(fromRotation, heldModel.rotation) > TurnJump) straps?.Carry(fromPosition, fromRotation);
+            }
+            else
+            {
+                Quaternion hand = HandRotation(frame);
+                harness.SetPositionAndRotation(frame.Wrist + hand * offsetPosition, hand * offsetRotation);
+            }
+        }
+        if (swapped) TickStraps(dt, c);
+    }
+
+    /// <summary>
+    /// The held harness on the hand: its GripPoint at the palm centre (kept GripClearance above the surface under it),
+    /// upright, the yaw from the hand's fingers, its back towards the trainee and turned harnessHeldTurn round.
+    /// </summary>
+    void PlaceHeld(HandFrame frame, PrototypeSettings c)
+    {
+        Vector3 fingers = Flat(frame.Forward);
+        if (fingers == Vector3.zero) fingers = Flat(-frame.PalmNormal);
+        // Fingers straight up or down: keep the last heading rather than spin.
+        if (fingers != Vector3.zero && (heldForward == Vector3.zero || Mathf.Abs(frame.Forward.y) < 0.97f)) heldForward = fingers;
+        if (heldForward == Vector3.zero) heldForward = Flat(heldModel.forward) != Vector3.zero ? Flat(heldModel.forward) : Vector3.forward;
+        float turn = (holder == 0 ? -1f : 1f) * c.harnessHeldTurn;
+        Quaternion upright = Quaternion.AngleAxis(turn, Vector3.up) * Quaternion.LookRotation(heldForward, Vector3.up);
+        Vector3 grip = frame.PalmCentre;
+        float surface = SurfaceUnder(grip, out _);
+        if (grip.y < surface + GripClearance) grip.y = surface + GripClearance;
+        // Low over a surface (taking it off the heap, lowering it) it lies down the way the heap lies, so its back pad
+        // does not stand in the pallets: fully flat at GripClearance, upright from LowHang up.
+        float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((surface + LowHang - grip.y) / (LowHang - GripClearance)));
+        heldUpright = upright;
+        Quaternion rotation = t <= 0f ? upright : Quaternion.Slerp(upright, HeldLying(FlatRotation(HeapAsHeld(upright))), t);
+        SetHeldGrip(grip, rotation);
+    }
+
+    /// <summary>Places the held model so its GripPoint is at grip, the model turned by rotation.</summary>
+    void SetHeldGrip(Vector3 grip, Quaternion rotation)
+    {
+        heldModel.SetPositionAndRotation(grip - rotation * heldGripPosition, rotation);
+    }
+
+    void TickStraps(float dt, PrototypeSettings c)
+    {
+        if (straps == null) return;
+        straps.Gravity = Mathf.Max(0.1f, c.gravity);
+        straps.Damping = c.harnessStrapDamping;
+        straps.Stiffness = c.harnessStrapStiffness;
+        straps.MaxBend = c.harnessStrapBend;
+        // Laid down by the film (settling, then lying there, or landed from a fall): slow straps; in the hand and falling, free.
+        bool laidDown = Current == Pose.Settling || Current == Pose.Resting || Current == Pose.Lying;
+        straps.SpeedLimit = laidDown ? LaidDownStrapSpeed : float.PositiveInfinity;
+        // Leg loops lying across their bones rest on the surface (out of the hand only).
+        straps.UseReach = laidDown || Current == Pose.Falling;
+        straps.Tick(dt);
+    }
+
+    /// <summary>
+    /// Keeps a strap point out of the pallet stack (pushed out through its nearest face, the bottom excepted), above the
+    /// plank's top over the plank, and above the slab (or the street over the gap).
+    /// </summary>
+    bool CollideStrap(ref Vector3 p)
+    {
+        bool moved = false;
+        var stack = harness != null ? harness.parent : null;
+        if (hasStack && stack != null)
+        {
+            Vector3 local = stack.InverseTransformPoint(p);
+            Vector3 min = stackBounds.min - Vector3.one * StrapRadius, max = stackBounds.max + Vector3.one * StrapRadius;
+            if (local.x > min.x && local.x < max.x && local.y > stackBounds.min.y && local.y < max.y && local.z > min.z && local.z < max.z)
+            {
+                float up = max.y - local.y, px = max.x - local.x, nx = local.x - min.x, pz = max.z - local.z, nz = local.z - min.z;
+                float side = Mathf.Min(Mathf.Min(px, nx), Mathf.Min(pz, nz));
+                // Out through the nearest face, the top preferred by a little (a strap along a side face stays there).
+                if (up <= side + TopBias) local.y = max.y;
+                else if (side == px) local.x = max.x;
+                else if (side == nx) local.x = min.x;
+                else if (side == pz) local.z = max.z;
+                else local.z = min.z;
+                p = stack.TransformPoint(local);
+                moved = true;
+            }
+        }
+        if (plank != null)
+        {
+            Vector3 local = plank.transform.InverseTransformPoint(p);
+            Bounds b = plank.RestBounds;
+            if (Mathf.Abs(local.x - b.center.x) <= b.extents.x && Mathf.Abs(local.z - b.center.z) <= b.extents.z)
+            {
+                float top = plank.TopAt(p) + StrapRadius;
+                if (p.y < top && p.y > top - 0.15f) { p.y = top; moved = true; }
+            }
+        }
+        float ground = GroundUnder(p) + StrapRadius;
+        if (p.y < ground) { p.y = ground; moved = true; }
+        return moved;
+    }
+
+    /// <summary>The slab's height under a world point, or the street's over the gap (no stack, no plank).</summary>
+    float GroundUnder(Vector3 p)
+    {
+        var c = Cfg;
+        float slab = startSpot != null ? startSpot.position.y : 0f;
+        if (startSpot != null)
+        {
+            Vector3 along = Flat(startSpot.forward);
+            float s = Vector3.Dot(p - startSpot.position, along) - c.startToEdge;
+            if (along != Vector3.zero && s > 0f && s < c.gapWidth) return slab - c.slabHeight;
+        }
+        return slab;
     }
 
     /// <summary>Let go: back to the pallets when near them, else a fall.</summary>
     void Release(PrototypeSettings c)
     {
+        if (holder >= 0) mustLift[holder] = false;
         holder = -1;
         holdMask = 0;
-        if (DistanceToPalletTop(harness.position) <= c.harnessReturnDistance + Slack)
+        if (DistanceToPalletTop(GripPosition) <= c.harnessReturnDistance + Slack)
         {
             settleClock = 0f;
-            settleFrom = harness.position;
-            settleFromRotation = harness.rotation;
+            Transform moving = swapped ? heldModel : harness;
+            settleFrom = moving.position;
+            settleFromRotation = moving.rotation;
             Current = Pose.Settling;
         }
         else StartFall();
@@ -400,25 +731,65 @@ public class HarnessGrab : MonoBehaviour
     {
         Init();
         var stack = harness != null ? harness.parent : null;
-        if (!hasStack || stack == null) return Vector3.Distance(p, RestPosition);
+        if (!hasStack || stack == null) return Vector3.Distance(p, RestGripPosition);
         Vector3 local = stack.InverseTransformPoint(p);
         Vector3 min = stackBounds.min, max = stackBounds.max;
         Vector3 onTop = new Vector3(Mathf.Clamp(local.x, min.x, max.x), max.y, Mathf.Clamp(local.z, min.z, max.z));
         return Vector3.Distance(stack.TransformPoint(onTop), p);
     }
 
-    /// <summary>Out of the hand without letting go (it slipped): always a fall.</summary>
+    /// <summary>Out of the hand without letting go (it slipped): always a fall; that hand must let go before it takes again.</summary>
     void Drop()
     {
+        if (holder >= 0) mustLift[holder] = true;
         holder = -1;
         holdMask = 0;
         StartFall();
     }
 
+    /// <summary>The held model's rotation that lays its GripPoint the way the heap's lies at the given heap rotation.</summary>
+    Quaternion HeldLyingAs(Quaternion heapRotation) => heapRotation * restGripRotation * Quaternion.Inverse(heldGripRotation);
+
+    /// <summary>
+    /// The held model lying on a surface, turned about the vertical as the heap at heapRotation: its GripPoint where and
+    /// headed as the heap's, but its back pad down (round 2). Back side up, as the heap lies, its 3D shape (the shoulder
+    /// arch and the front straps 15-17 cm in front of the back, rigid on Root) stood 13.5 cm into the pallets; back
+    /// down, that depth stands up from the surface, as a real harness dropped on its back.
+    /// </summary>
+    Quaternion HeldLying(Quaternion heapRotation) => HeldLyingAs(heapRotation) * BackDown;
+    /// <summary>Half a turn about the held model's own vertical (the line of its straps): back side up becomes back down.</summary>
+    static readonly Quaternion BackDown = Quaternion.AngleAxis(180f, Vector3.up);
+
+    /// <summary>The heap's rotation whose GripPoint is turned as the held model's is now.</summary>
+    Quaternion HeapAsHeld() => HeapAsHeld(heldModel.rotation);
+    Quaternion HeapAsHeld(Quaternion held) => held * heldGripRotation * Quaternion.Inverse(restGripRotation);
+
     void Settle(float dt, PrototypeSettings c)
     {
         settleClock += dt;
         float u = c.harnessSettleTime > 0f ? Mathf.Clamp01(settleClock / c.harnessSettleTime) : 1f;
+        if (swapped)
+        {
+            // The held harness lies down onto the heap's grip, flat as the heap, its straps on the pallets; then the swap.
+            float sHeld = Mathf.SmoothStep(0f, 1f, u);
+            Quaternion toRotation = HeldLying(RestRotation);
+            Vector3 toPosition = RestGripPosition - toRotation * heldGripPosition;
+            // The film lays it down: the straps are carried along as they hang (not whipped round by the turn), and
+            // fall onto the pallets from there.
+            Vector3 fromPosition = heldModel.position;
+            Quaternion fromRotation = heldModel.rotation;
+            heldModel.SetPositionAndRotation(Vector3.Lerp(settleFrom, toPosition, sHeld), Quaternion.Slerp(settleFromRotation, toRotation, sHeld));
+            straps?.Carry(fromPosition, fromRotation);
+            TickStraps(dt, c);
+            if (u < 1f - Slack) return;
+            // Round 2 (supervisor, 2026-12-17): the held harness stays, lying where the heap lay, instead of a swap to
+            // the heap's different shape; the heap (hidden) is back at its pose. Restart (ResetHarness) shows the heap.
+            harness.localPosition = restLocalPosition;
+            harness.localRotation = restLocalRotation;
+            restClock = 0f;
+            Current = Pose.Resting;
+            return;
+        }
         if (u >= 1f - Slack)
         {
             harness.localPosition = restLocalPosition;
@@ -430,10 +801,17 @@ public class HarnessGrab : MonoBehaviour
         harness.SetPositionAndRotation(Vector3.Lerp(settleFrom, RestPosition, s), Quaternion.Slerp(settleFromRotation, RestRotation, s));
     }
 
+    void SwapToHeap()
+    {
+        swapped = false;
+        SetHeldShown(false);
+        SetShown(true);
+    }
+
     void StartFall()
     {
         var c = Cfg;
-        Vector3 p = harness.position;
+        Vector3 p = GripPosition;
         targetY = SurfaceUnder(p, out Surface surface);
         LandsOn = surface;
         onPlank = surface == Surface.Plank;
@@ -442,28 +820,65 @@ public class HarnessGrab : MonoBehaviour
         fallSpeed = 0f;
         fallClock = 0f;
         float g = Mathf.Max(0.1f, c.gravity);
-        fallDuration = Mathf.Sqrt(2f * Mathf.Max(0f, p.y - targetY) / g);
-        fallFromRotation = harness.rotation;
-        flatRotation = FlatRotation(harness.rotation);
+        // v3: the held harness lands when its grip is at the heap's grip height over the surface.
+        float land = targetY + (swapped ? restGripPosition.y : 0f);
+        fallDuration = Mathf.Sqrt(2f * Mathf.Max(0f, p.y - land) / g);
+        if (swapped)
+        {
+            fallFromRotation = heldModel.rotation;
+            // Headed as the held harness hung last (its lying pose is back down, the heap's back up).
+            flatRotation = FlatRotation(HeapAsHeld(heldUpright));
+        }
+        else
+        {
+            fallFromRotation = harness.rotation;
+            flatRotation = FlatRotation(harness.rotation);
+        }
         Current = Pose.Falling;
-        if (p.y <= targetY) Land();
+        if (p.y <= land) Land();
     }
 
     void Fall(float dt, PrototypeSettings c)
     {
         fallClock += dt;
         fallSpeed += Mathf.Max(0.1f, c.gravity) * dt;
-        Vector3 p = harness.position;
+        Vector3 p = GripPosition;
         p.y -= fallSpeed * dt;
         if (onPlank && plank != null) targetY = plank.TopAt(p);
         // It turns to lie flat over the fall, so it lands flat.
         float u = fallDuration > 0f ? Mathf.Clamp01(fallClock / fallDuration) : 1f;
+        if (swapped)
+        {
+            // Turning to lie flat as it falls: the straps turn with it (the fall itself they take from gravity).
+            Vector3 fromPosition = heldModel.position;
+            Quaternion fromRotation = heldModel.rotation;
+            SetHeldGrip(p, Quaternion.Slerp(fallFromRotation, HeldLying(flatRotation), u));
+            straps?.Carry(fromPosition, fromRotation, false);
+            TickStraps(dt, c);
+            if (p.y <= targetY + restGripPosition.y) Land();
+            return;
+        }
         harness.SetPositionAndRotation(p, Quaternion.Slerp(fallFromRotation, flatRotation, u));
         if (p.y <= targetY) Land();
     }
 
     void Land()
     {
+        if (swapped)
+        {
+            // The heap (hidden) goes where the held one came down: its GripPoint under the held one's.
+            Vector3 grip = heldGrip.position;
+            Vector3 pivot = new Vector3(grip.x, targetY + restGripPosition.y, grip.z) - flatRotation * restGripPosition;
+            harness.SetPositionAndRotation(pivot, flatRotation);
+            // Round 3 (supervisor, 2026-12-17): on the slab, the plank or the pallets the held harness stays lying there,
+            // back pad down, its straps settling as after a put back; no pop to the heap's coiled shape. The street
+            // (gone after harnessGoneAfter) keeps the swap.
+            SetHeldGrip(new Vector3(grip.x, targetY + restGripPosition.y, grip.z), HeldLying(flatRotation));
+            if (toStreet) SwapToHeap();
+            restClock = 0f;
+            Current = Pose.Lying;
+            return;
+        }
         Vector3 p = harness.position;
         harness.SetPositionAndRotation(new Vector3(p.x, targetY, p.z), flatRotation);
         Current = Pose.Lying;
@@ -500,8 +915,6 @@ public class HarnessGrab : MonoBehaviour
     public float SurfaceUnder(Vector3 p, out Surface surface)
     {
         Init();
-        var c = Cfg;
-        float slab = startSpot != null ? startSpot.position.y : 0f;
         var stack = harness != null ? harness.parent : null;
         if (hasStack && stack != null)
         {
@@ -522,18 +935,10 @@ public class HarnessGrab : MonoBehaviour
                 return plank.TopAt(p);
             }
         }
-        if (startSpot != null)
-        {
-            Vector3 along = Flat(startSpot.forward);
-            float s = Vector3.Dot(p - startSpot.position, along) - c.startToEdge;
-            if (along != Vector3.zero && s > 0f && s < c.gapWidth)
-            {
-                surface = Surface.Street;
-                return slab - c.slabHeight;
-            }
-        }
-        surface = Surface.Slab;
-        return slab;
+        float slab = startSpot != null ? startSpot.position.y : 0f;
+        float ground = GroundUnder(p);
+        surface = ground < slab - 1e-3f ? Surface.Street : Surface.Slab;
+        return ground;
     }
 
     void SetShown(bool shown)
@@ -544,13 +949,22 @@ public class HarnessGrab : MonoBehaviour
         }
     }
 
-    /// <summary>Shown (not hidden in the street).</summary>
+    void SetHeldShown(bool shown)
+    {
+        for (int i = 0; i < heldRenderers.Length; i++)
+        {
+            if (heldRenderers[i] != null) heldRenderers[i].enabled = shown;
+        }
+    }
+
+    /// <summary>Shown (not hidden in the street): the heap or the held harness.</summary>
     public bool Shown
     {
         get
         {
             Init();
             foreach (var r in renderers) if (r != null && r.enabled) return true;
+            foreach (var r in heldRenderers) if (r != null && r.enabled) return true;
             return false;
         }
     }

@@ -216,7 +216,10 @@ public class HintDisplay : MonoBehaviour
         var a = actions != null && head != null && actions.WaitForever ? actions.HeldAction : null;
         var timeline = actions != null ? actions.Timeline : null;
         string hint = a != null ? Strings.HintFor(a.cue) : "";
-        if (a == null || timeline == null || hint.Length == 0 || timeline.HeldFor < Delay - 1e-4f)
+        // The harness in a hand: the trainee is doing what the hint asks, and the panel would draw over the harness held
+        // before the eye (round 2, supervisor 2026-12-17). Put down or dropped before the action is done, it shows again.
+        bool doing = a != null && a.cue == "harness" && actions.Harness != null && actions.Harness.Held;
+        if (a == null || timeline == null || hint.Length == 0 || timeline.HeldFor < Delay - 1e-4f || doing)
         {
             Hide();
             return;
