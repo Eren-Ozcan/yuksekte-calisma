@@ -992,3 +992,165 @@ renderers (guard 170). Snapshots looked at: `22_eye_body_pitch45/70/88`, `22_eye
 - Mix after slice 3 (`Tools/pipeline.sh mix`, 11:48): -18.0 LUFS integrated, sample peak -1.0 dBFS (was -18.3 / -1.00);
   136.36 s, 159 events. The narration track reads volume 0 near 89.8 s while a placed voice speaks (by design).
   Desktop build log still counts "errors 1" (the licensing token line; the build succeeds).
+
+## 2026-12-16 afternoon: fourth headset run (editor over Virtual Desktop) and fixes in progress (paused)
+
+Recorded runs: `Logs/playcap/20261216_142638/` (early fall during the plank wait, harness assisted) and
+`Logs/playcap/20261216_142929/` (full run, every action done by the trainee); screen video
+`Logs/playcap/video/run_20261216_142848_fixed.mp4`. No errors or exceptions in the editor log.
+
+User feedback: the wheelbarrow behind the start has bars that do not meet; the hands have no physicality and bend
+unnaturally at the wrist; the hand model is poor; the held harness looks like a flat sheet and should be 3D and swing
+like a real one; the walk-mode steps rock side to side; looking down, the torso is a flat plate. Supervisor's own
+findings from the frames: the sleeve end shows as a hollow tube when the hand is far; legs cross or stretch into long
+diagonals; the harness took 19 s and was assisted in run 1; in run 1 the head moved about 1.8 m sideways in 2 s before
+the early fall (stick or a real walk: being checked).
+
+State when paused:
+- **Done, approved by the supervisor (renders looked at):**
+  - Wheelbarrow: every bar joins (`Tools/Blender/scene_props.py` `wheelbarrow()`); `Assets/Models/Props/Wheelbarrow.fbx`
+    replaced (same names, origin, scale, slots). Shows only after the next scene rebuild (slab props are merged).
+  - Gloves v8, sleeves, Torso_v5 (`Tools/Blender/gloves_v8.py`, `gloves.py --tag v8`): real gloved hands with empty
+    fists, closed sleeve hems with lining, a glove cuff reaching 4.1 cm into the sleeve, a jacket torso with volume,
+    zip, pockets and muted hi-vis bands. Exports in `Logs/blender/slice4/staging/`, imported into `Assets/` on 2026-12-17 (u-body note below). All v8
+    parts use one material (GlovesPalette): sleeves and torso must use the GlovesKit palette material, not the
+    Jacket materials in SiteGreyboxBuilder; Torso_v5.fbx replaces the Torso_v4 path.
+  - Harness v3 (`Tools/Blender/harness.py --tag v3`): `Harness_Resting.fbx` (heap on the pallet, same spot) and
+    `Harness_Held.fbx` (hangs from the dorsal D-ring, 15-bone rig: `Root`, `Strap_ShoulderL/R_01..04`,
+    `Strap_LegL/R_01..03`, `GripPoint` at the origin), in `Logs/blender/slice4/staging/harness/`. Not in `Assets/` yet.
+    Unity work it needs: HarnessKit file names, `HarnessGrab.MeshBox` must read the skinned mesh, swap resting to held on
+    grab matching the GripPoint position only, keep the held root upright, spring chains on the strap bones, snap the
+    GripPoint to the hand, keep the 0.75 m hang clear of the pallet.
+  - Renders: desktop folder `10_Geri_bildirim_2026-12-16/` (hands, harness, wheelbarrow).
+- **Done (not committed):** gait (no side-to-side rocking, no crossing legs) and wrist (the arm follows the hand, wrist
+  limits, forearm twist), in `FeetStandIn.cs`, `ArmRig.cs`, `PrototypeSettings.cs` and tests; see the u-body note below.
+- **Next:** the v8 kit is imported (u-body note below); one Unity agent imports harness v3, wires the spring chains,
+  rebuilds the scene, runs all tests and the eye probe; then the supervisor checks the frames and commits.
+
+## u-body: gait and wrist (2026-12-17, headset verdict of 2026-12-16)
+
+- **Cause of the rocking:** walk-mode hips, torso and step trigger sat under the raw neck point, so every head sway or
+  lean moved the hips and stepped; the landing target counted the step time twice (boots ~0.3 m ahead) and the trailing
+  boot reached ~0.5 m behind; the sideways foot choice let the legs cross.
+- **Gait (`FeetStandIn.cs`, walk mode only; FixedFilm glide unchanged):** filtered body point (`walkSwayFilter`), hips
+  held over the boots with the torso leaning to the neck (`LeanTorso`, at most 13 deg since round 3; the rest is the
+  unseen neck), a walking gate, body facing with a dead zone (follows a head held steady under 10 deg/s for 0.8 s),
+  trailing-boot trigger, crossed-foot guard, landing kept on its own side and on the plank top, hips kept between the
+  boots (on one foot 0.05 m inside the planted boot), side-step leads with the boot on the side of the motion, settle
+  steps aim under the body point, a turn that is over brings the boots round. Stance about hip width (+-0.11 m).
+- **Round 3 (supervisor review, same day):** walking on (travel over 0.2 m/s within 40 deg of the head) turns the body
+  to the travel direction over 0.3 s (the old gate read the `walking` factor, which stays near 0 in a steady gait, so
+  the earlier attempt never ran): body within 15 deg 0.75 s after a quick head turn. Turning faster than 30 deg/s a boot
+  6 deg behind pivots (the one further round), landing ahead by 0.45 s of the turn rate (at most 40 deg): boots trail a
+  90 deg/s stick turn by 19.9 deg (was 59). Settle steps aim under the whole body point: hips rest 2-4 cm from it after
+  a walk (was 7). Setting off forward counts as walking from 0.17 m, steps 0.34 s (`walkStepTime`, was 0.4): the
+  trailing boot 0.27 m behind at the first step (was 0.35). `armShoulderReach` 0.09 (was 0.06).
+- **Wrist (`ArmRig.cs`):** the elbow is chosen from the glove's turn (limits `armWristFlex` 60, `armWristSide` 25); near
+  full reach a second try stretches the bones (up to 15 %), the scale easing 0.002 a frame and the elbow turning at most
+  4 deg a frame (largest elbow move in a sweep 0.6 cm a frame); hem slide `armCuffSlide` 0.04, forearm twist 0.5; beyond
+  `ArmRig.ReachLimit` straight, ending short. "Fingers up" at full reach still bends 47 deg sideways (57 at 0.06): the
+  arm is straight there, so no elbow avoids it.
+- **v8 kit imported:** gloves, worn watch, sleeves, `Torso_v5` from `Logs/blender/slice4/staging/` (old `.meta` GUIDs
+  kept; `Torso_v5.fbx.meta` made from v4's importer settings); `Torso_v4.fbx` moved to
+  `Backups/removed_2026-12-17/Models/Boots/`. Torso and sleeves use the GlovesKit palette material (no Jacket
+  materials). Scene rebuilt (also picks up the wheelbarrow).
+- **Open after round 3:** the site was 250,491 triangles, over the 250k guard (v8 gloves 4,936 each, sleeves 3,520,
+  torso 3,176); 246,335 after the harness work, guard passes. In the recorded run (wall 150-155 s) the body is past 45 deg from the head for 2.9 s (was 4.1): the head sweeps
+  ~210 deg at ~55 deg/s while the neck point moves 90-160 deg off the gaze (a glance, not a walk on), so the walk
+  alignment rightly stays off and the body follows at the clamp; in the one stretch where travel was within 40 deg of
+  the head (2.1 s in) the body came from 60 to 32 deg in 0.4 s.
+- **Round 4, the dark blade (harness frames):** with the hand up and to the left the upper arm passed 4.5 cm from the eye
+  and the headset's near plane (`CenterEyeAnchor`, then 0.10 m) cut it open into thin dark blades across the view (body
+  geometry: the frame without the body had none). The black shape under the right sleeve in `11_drop_slab_rested` is the
+  slab's bucket, not the body.
+  - **Near clip 0.05 m** (supervisor decision): `RigPlacement.EyeNearClip`, set on the rig's `CenterEyeAnchor` camera by
+    `SiteGreyboxBuilder` (saved as a prefab override in `Site.unity`; the desktop preview scene and its free camera copy
+    it; nothing at run time changes it, and the XR eye projections take the camera's clip planes). Far clip stays 450 m:
+    the farthest site geometry is the ground (500 m to its bounds corner) and the backdrop (300 m cylinder) beyond the
+    fog end (420 m), and with a standard projection the far clip barely moves the depth precision (450 to 425 m: under
+    0.01 %), so shrinking it wins nothing.
+  - **Arms:** `ArmRig.SolveHand` keeps both sleeve axes `EyeClearance` (0.15 m) from each eye (`EyeHalfSpacing` 0.032 m
+    either side of the centre; sleeves at most 0.054 m round). The elbow's choice pays most for passing nearer; where no
+    elbow can (the arm near straight or out of reach) the shoulder end and the elbow move off the eyes (at most
+    `EyeShift` 0.14 m; the shoulder end is behind the eyes) so the sleeve stays on the glove, and only what is left turns
+    the arm away. No sleeve or torso vertex lies inside either eye's near plane anywhere in its view (tested to 56 by 50
+    degrees) in the 8 raised and far-out poses, and within reach the sleeve stays on the glove (its hem on the cuff).
+    Out of reach (the harness held high and across, 1.13 of the reach limit) it ends 0.10 m short, straight along the
+    arm, as before.
+  - Also: the shoulder give for a wrist past its limits is continuous (it overshot its 0.09 m budget and threw the elbow
+    up to 8.7 cm in a frame), and for a smoothly moving hand the elbow moves at most 2 cm (or 1.5 times the hand) a
+    frame plus what the shoulder end moves.
+  - **Flicker audit** (`FlickerAudit.Run`, now `-flickerNear` to compare; it also lists the farthest geometry): site
+    pairs 115 at near 0.10 before, 162 at 0.05 after raising the offsets that the halved precision reached (road paint
+    6.5 cm over the street, manholes 2.2 cm higher, shop sign faces 3.5 cm proud of their boards, curbs 8 mm and painted
+    ends 14 mm proud, every other sawtooth roof tooth 12 cm shorter). None of the 49 newly listed pairs has a gap under
+    one depth step at its nearest point; the nearest could start to fight beyond 100 m (a painted curb), the rest beyond
+    130 to 300 m, under 16 to 70 % fog. The coplanar pairs left from 2026-12-10 (62) are unchanged.
+- **Early fall check** (run `20261216_142638`): a real walk, not the stick; no fix.
+- **Probe:** `-quit -executeMethod BodyProbe.Run -probeLabel <label>` (segments walk, turn_side, sway, recorded, wrist,
+  high; `-probeOnly gait,wrist,high` runs some), output `Logs/probe/body/<label>/`; `before`, `after`, `after2` (v8 kit,
+  with `22_eye_body_pitch*` and the `Slice3EyeProbe` frames) `after3` (eye clearance at near 0.10: `high_*`
+  strips and the harness probe's frames) and `after4` (near 0.05) in the desktop folder `10_Geri_bildirim_2026-12-16/body/`.
+- **Tests:** EditMode 389/389 (site 246,335 triangles after the harness agent's work), PlayMode 53 of 56 (3 skipped),
+  `Slice3EyeProbe` and `HarnessV3Probe` passed (both explicit, so counted as skipped in the full run, with
+  `AudioMixdown.FilmMix_RendersToWav`), 2026-12-17 (round 4, near 0.05; the eye probe logs the eye camera's near 0.050).
+
+## Harness v3 (2026-12-17)
+
+- **Models:** `Assets/Models/Harness/Harness_Resting.fbx` (heap on the pallets, MeshFilter, 3,708 tris) and
+  `Harness_Held.fbx` (skinned, 3,996 tris, 15 bones: Root with `GripPoint` and two strap chains `Strap_Shoulder*_01..04`,
+  `Strap_Leg*_01..03`), new `HarnessAtlas.png`. Both imported with `bakeAxisConversion` off (on, the model turns 180
+  degrees and the sides swap); the held one Generic, no avatar, no animation (`HarnessKit.InstantiateHeld`). The old
+  `Harness.fbx` is in `Backups/removed_2026-12-17/Models/Harness/`.
+- **Grab (`HarnessGrab`):** reach 0.2 m (was 0.15); a press in reach takes at once; an input already down when the hand
+  arrives takes after `harnessArriveHold` 0.3 s in reach, only off the pallets or the ground (taking it over from the
+  other hand needs a fresh press); a hand it slipped from must let go first. On a take the heap hides and the held
+  harness shows with its `GripPoint` in the palm, upright, yaw from the fingers, turned `harnessHeldTurn` 35 degrees;
+  within 0.25 m of the surface under it, it tips to lie flat, headed as the heap and back pad down (round 2: back side
+  up, as the heap lies, its rigid shoulder arch stood 13.5 cm into the pallets). A put back ends with the held harness
+  lying where the heap lay (round 2: no swap to the heap's other shape; restart shows the heap); a fall onto the
+  pallets, the plank or the slab ends the same way, the held harness lying back down where it came down (round 3; the
+  street still swaps and hides it after 2 s). The harness hint hides while the harness is in a hand and shows again if it
+  is put down before the action is done (round 2). The look check of `harness` takes the nearest point of the hanging line (grip to
+  lowest strap): at a natural hold (hand 0.35 m under the eye, 0.4 m ahead, gaze 35 degrees down) 10.5 degrees off
+  (23.5 off the centre).
+- **Straps (`HarnessStraps`):** Verlet at fixed 72 Hz steps (at most 4 a frame), damping 5/s, pull to the hanging shape
+  2.5/s (not for points lying on a surface), bend limit 40 degrees (12 at the back pad), 3 passes of lengths, chain
+  separation (5 cm) and collision (pallets, plank, slab; strap radius 12 mm), friction on contact, a 3 m/s cap on the
+  motion kept from a step, a reset when the hand jumps 0.4 m in a frame. Round 2: a turn snap of over 20 degrees in a
+  frame carries the straps round rigidly (90 degree snap: 0.03 m/s whip, 0.3 cm off); while the film lays it down and
+  for 2 s after, straps are carried with the body (points on a surface stay) and move at most 1.5 m/s beyond that
+  (was a 4.7 m/s peak), then stop ticking. A bone on or within 8 cm of a surface turns about its own axis (eased, 8/s)
+  so its webbing lies flat (a leg loop's ring, the strap's front and back layers): mesh in the pallets, deepest vertex,
+  lying after a put back 0 mm, just taken off the heap 0 mm, hand held 0.25 m over the pallets 42 mm (824 vertices
+  over 1 cm, mostly the left leg loop; was 75 mm, 1,690). Round 3: out of the hand (laid down, falling, lying) a
+  point is held up by how far its webbing reaches below it (the leg loops' rings stand across their bones, so lying
+  they reach ~4 cm below the bone line; eased in and out): fallen onto the slab the lowest vertex is 11 mm above it
+  (was 43 mm below); in the hand this stays off (it fought the bend limits). Settles in under 2 s; no allocation per tick. Settings
+  `harnessStrapDamping`, `harnessStrapStiffness`, `harnessStrapBend`.
+- **Render cost:** both triangle guards count SkinnedMeshRenderers too, and the heap and the held harness as one item
+  (the larger) since they are never shown together. Site 246,335 triangles (limit 250,000).
+- **Tests:** `HarnessV3Tests` (13, real models); round 3: EditMode 380/380, PlayMode 53 of 56 (3 skipped: the explicit
+  audio mixdown, eye probe and harness probe; `Slice3EarlyFallFilmTests` no longer waits for a hint while the harness
+  is held), 2026-12-17. Probe `-testFilter HarnessV3Probe` (explicit), frames in `Logs/probe/harness_v3/`, copied to
+  `10_Geri_bildirim_2026-12-16/harness_unity/`.
+- **Open:** at the natural hold the harness seen from the eye is a foreshortened bundle half behind the right sleeve
+  (`03c`; it reads as 3D from the side or with the hand raised). With the hand above the eye a thin dark blade
+  crosses the view: body kit geometry (sleeve or torso), not the harness (gone with the body hidden,
+  `05_swing_5_without_body`). Taken up again from lying on the pallets, straps that lay there swing down off the edge
+  at up to ~3 m/s (gravity).
+
+## 2026-12-17: the VR training platform embeds this scenario (keep its contract)
+- `C:\Projects\vr-egitim-platform` compiles `Assets/Scripts/Prototype` (same .meta GUIDs) into its player and loads
+  `Site.unity` as an encrypted Addressables bundle. Its copy is refreshed only from a committed state: send the
+  platform session the commit hash once this work is committed.
+- Keep, or tell the platform session before changing: one entry scene `Site.unity`; no runtime SceneManager,
+  Resources.Load, StreamingAssets or file-path loading; `FilmDirector.Phase` order and meaning, `Current`,
+  `UserPresent`, `StartRun()`, `TrainerEscape()` (false when nothing waits), `Paused`, `EarlyFell` (read at Ending),
+  `EarlyFallTime`, `EarlyFallLineAt`, and `CueTimeline.Holding` / `HeldFor` (the player's adapter and dev autopilot
+  read them); runtime `Shader.Find` only for shaders a scene material already uses;
+  no XR, ProjectSettings or OVRManager setting changes from the scenario.
+- Its adapter: start = leaving Idle, done = Ending, aborted = Idle before Ending; the full-play test calls `StartRun()`
+  and `TrainerEscape()` every frame while Running. Start in the player is the trainer's Touch trigger (no hand-tracking
+  start needed). The player holds slice 3 from commit 249e7a6 (ran end to end on Quest 2, 2026-12-18); it still lacks
+  `HarnessStraps.cs` and the 0.05 m eye near clip until those are committed.

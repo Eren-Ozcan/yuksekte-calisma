@@ -412,8 +412,11 @@ tracked hand, as today on the wrist joint, with the worn model.
 **W2.3 Arms.** New `ArmRig` (or inside the body stand-in): each shoulder point comes from the torso (about 0.19 m to
 each side of the neck pivot, 0.18 m under the eyes, turning with the body heading, not with every head nod); a two-bone
 arm (upper arm 0.30 m, forearm 0.192 m `[test]`) reaches from the shoulder to the glove's `SleeveEnd` (0.078 m behind the wrist, so the hem covers the cuff; supervisor decision A, 2026-12-16); the elbow bends down
-and out; when the wrist is further than the arm's reach the arm stretches up to 10 % and beyond that the sleeve ends
-short of the glove (never a rubber arm across the view). Arms show only when that side's glove shows (dream, a hand on
+and out, the elbow chosen from the hand's turn so the wrist stays within about 60 degrees of flexion and 25 of side
+bend, a spread hand's roll shown half as forearm twist (headset verdict 2026-12-16); when the glove is further than
+the arm's reach the shoulder comes forward up to 0.06 m, the hem slides back along the cuff up to 0.04 m and the bones
+stretch up to 15 % (`ArmRig.ReachLimit`, about 0.67 m from the shoulder), and only beyond that the sleeve ends short of
+the glove (never a rubber arm across the view). Arms show only when that side's glove shows (dream, a hand on
 the controller); hidden at the kick with the legs and torso. With tracked hands the arm reaches the tracked wrist.
 
 **W2.4 Steps in walk mode.** In `VoiceWaits`, real walking and the stick walk move the boots in steps the same way the
@@ -421,14 +424,17 @@ glides did: a boot stays planted while the body moves on; when the body is more 
 the two boots (any direction: forward, back, sideways), the trailing or the far boot steps (heel off, swing, heel
 down); stopping brings both under the body. Leaning out to look down (the head moves, the feet do not need to) does not
 make the boots walk unless the support distance is passed. Turning in place (stick or real) turns the body and makes
-small steps on the spot once the body has turned more than about 35 degrees from the feet. Boots stay on their surface
+small steps on the spot once the body has turned more than about 35 degrees from the feet; during a steady turn (faster
+than 30 degrees/s) the boots pivot along and stay within about 25 degrees of the body (supervisor review 2026-12-17:
+they trailed a held stick turn by 59). Boots stay on their surface
 (plank top, slab) as today.
 
 **Tests (W2)**
 1. Glove models are the FBX ones, under both glove roots, with the glove material; the left glove has a WatchMount.
 2. Controller case: the watch's position stays within 5 mm of the left glove's WatchMount over a moving glove path.
-3. Arms: the forearm's end meets the glove's `SleeveEnd` within 1 cm when in reach; at 115 % of reach the sleeve ends short and
-   no segment is stretched more than 10 %; arms hidden when the gloves are hidden and after the kick.
+3. Arms: the forearm's end meets the glove's `SleeveEnd` within 1 cm when in reach; at 115 % of reach the sleeve still meets
+   the glove's cuff, beyond the reach limit it ends short; no segment is stretched more than 15 %; the wrist within its
+   limits for a set of hand poses; arms hidden when the gloves are hidden and after the kick.
 4. Walk steps: a head moving at 0.5 m/s along the plank in VoiceWaits makes alternating steps, the planted boot does
    not slide (under 5 mm per frame); a lean of 0.15 m makes no step; walking sideways 0.4 m makes at least one step.
 5. Render budget: site under 250k triangles, non-static renderer guard kept (raise it only by the counted new parts,
@@ -447,21 +453,36 @@ back is drawn over the scene too (font shader, no depth test, queue 3050; text a
 ### W3: harness, take it, look at it, put it back
 
 - `harness` action (`GuidedActions`), window from `harness` (30.7 s) to `nobody`, hold point at the end of the harness
-  lines (41.1 s). Done when the harness has been held for 1.5 s while the head looks within 30 degrees of it. Hint
-  text: "Sağındaki emniyet kemerini al ve incele"; arrow to the harness.
-- Take: a hand trigger or index trigger on a controller whose glove palm is within 0.15 m of the harness, or a pinch
-  (index strength over 0.8) on a tracked hand that close. The harness then follows that hand with the offset it had
-  when taken, so it can be turned and looked at.
-- Put back: released within 0.4 m of the pallet top it settles back to its rest pose over 0.3 s. Released elsewhere
-  it falls straight down to the surface under it (slab, or the plank) and lies flat; over the gap it falls to the
-  street and is gone (hidden after 2 s). Still held at `must_cross`: it slips from the hand and falls the same way.
-  At Idle (restart) it is back on the pallet.
+  lines (41.1 s). Done when the harness has been held for 1.5 s while the head looks within 30 degrees of it (harness
+  v3: of the nearest point of its hanging line, from the grip in the hand down to its lowest strap). Hint
+  text: "Sağındaki emniyet kemerini al ve incele"; arrow to the harness. The hint hides while the harness is in a hand
+  (the trainee is doing it) and shows again if it is put down or dropped before the action is done.
+- Take: a hand trigger or index trigger on a controller whose glove palm is within 0.2 m of the harness (0.15 m until
+  harness v3, 2026-12-17: a headset run needed 19 s and the film's help), or a pinch (index strength over 0.8) on a
+  tracked hand that close. A press in reach takes it at once; an input already down when the hand arrives takes it
+  after 0.3 s in reach (a grip squeezed on the way), but not from the other hand (taking it over needs a fresh press)
+  and not by a hand it just slipped from until that hand lets go.
+- Held (harness v3): two models, never shown together. The heap (`Harness_Resting`) lies on the pallets; on a take it
+  is hidden and the held harness (`Harness_Held`, a skinned mesh hanging from its dorsal D-ring) is shown with its
+  `GripPoint` in the glove's palm. It hangs upright: its yaw follows the fingers, the hand's pitch and roll do not tilt
+  it; its back faces the trainee, turned 35 degrees so it reads as 3D. Within 0.25 m of the surface under it, it tips
+  over to lie flat, headed as the heap, back pad down (so taking it off the heap starts flat). Its two strap chains (14 bones) swing with a
+  damped spring (Verlet, 72 Hz steps): moving or turning the hand swings them, they settle in about 1-2 s, and they
+  rest on the pallets, plank or slab instead of passing through.
+- Put back: released with its grip within 0.4 m of the pallet top it lies down over 0.3 s until its grip is where the
+  heap's grip lies, and stays there, the held harness lying (no swap to the heap's other shape; its straps settle on
+  the pallets in 2 s, never faster than 1.5 m/s). Released elsewhere it falls straight down, turning to lie
+  flat, to the surface under it (slab, or the plank, or the pallets) and lies there, back pad down, its straps
+  settling (no swap to the heap); over the gap it falls to the street and is gone (hidden after 2 s). Still held at `must_cross`: it
+  slips from the hand and falls the same way. At Idle (restart) the heap is back on the pallet.
 - Grabbing needs no physics engine (hand-written fall, as the rest of the film). The harness lightning at `harness`
   still lights it wherever it is.
 
 **Tests (W3)**
-1. Grab only within 0.15 m and only in the window; out of reach no grab.
-2. Held: the harness keeps its grab offset to the hand through a turn of the hand.
+1. Grab only within 0.2 m (0.15 m until harness v3) and only in the window; out of reach no grab.
+2. Held: the harness keeps its grab offset to the hand through a turn of the hand (harness v3: its GripPoint in the
+   palm, upright, yaw from the fingers turned 35 degrees; the straps swing and settle within 2 s and never go into
+   the pallets or the slab; `HarnessV3Tests`).
 3. Released near the pallet: back at rest pose within 0.35 s. Released over the slab: lies on the slab. Held at
    `must_cross`: falls.
 4. The action completes after 1.5 s held and looked at; held without looking does not complete; the voice holds at
