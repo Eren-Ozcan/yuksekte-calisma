@@ -8,6 +8,8 @@
 #   GlovesPalette.png                the gloves' palette texture (alpha = smoothness, as ScenePropsPalette)
 # and renders previews into Logs/blender/slice3/.
 # Run: blender -b --factory-startup --python Tools/Blender/gloves.py -- <project root> [--tag v1] [--no-preview]
+# --tag v8 or later runs gloves_v8.py instead (slice 4 kit: subdivided glove, rolled sleeve hem, Torso_v5, one shared
+# palette; exports to Logs/blender/slice4/staging). --staging <dir> writes the v7 export elsewhere (reproducibility).
 #
 # Axes. Everything is authored in Unity axes and converted once (u2b): the FBX export below (forward -Z, up Y, baked)
 # plus Unity's import, which mirrors x, give Unity (x, y, z) = Blender (-x, z, -y) (bedroom_kit.py, SiteSceneTests).
@@ -59,6 +61,8 @@ import fbx_inspect  # noqa: E402
 ARGS = sp.ARGS
 ROOT = sp.ROOT
 STAGING = os.path.join(ROOT, "Logs", "blender", "slice3", "staging")
+if "--staging" in ARGS:     # e.g. to rebuild v7 elsewhere and compare it with the staged files
+    STAGING = ARGS[ARGS.index("--staging") + 1]
 PREVIEW = os.path.join(ROOT, "Logs", "blender", "slice3")
 TAG = ARGS[ARGS.index("--tag") + 1] if "--tag" in ARGS else "v1"
 NO_PREVIEW = "--no-preview" in ARGS
@@ -1230,4 +1234,16 @@ def main():
         previews(paths)
 
 
-main()
+def tag_version(tag):
+    digits = "".join(ch for ch in tag.split("_")[0] if ch.isdigit())
+    return int(digits) if digits else 0
+
+
+# --tag v8 and later build the slice 4 kit (gloves_v8.py, which reuses this module's helpers); v7 and earlier build the
+# slice 3 kit above, unchanged.
+if __name__ == "__main__":
+    if tag_version(TAG) >= 8:
+        import gloves_v8  # noqa: E402
+        gloves_v8.main()
+    else:
+        main()

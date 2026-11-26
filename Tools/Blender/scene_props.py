@@ -529,8 +529,9 @@ def rounded_rect(cx, cy, hw, hl, r, z, n=3):
 def wheelbarrow():
     """
     Single-wheel steel wheelbarrow: galvanised tray with a rolled rim and a sloping front, dried concrete crusted in
-    the bottom and splashed up the inside, two steel tube handles with black grips, two legs, a 12-sided wheel in a
-    fork. Origin: on the ground under the tray.
+    the bottom and splashed up the inside, two steel tube handles with black grips (the tray sits on them), two legs,
+    two front stays up to the tray lip, a 9-sided wheel on an axle through the handle ends. Origin: on the ground under
+    the tray.
     """
     b = Builder()
     rng = random.Random(4)
@@ -558,23 +559,97 @@ def wheelbarrow():
     b.face(list(reversed(out_rings[0])), "galvanised")
     # Dried concrete lying in the bottom.
     b.face(list(rings[-1]), "crust")
-    # Handles: from the wheel fork back under the tray to the grips.
+    # Every bar is placed from the joints it meets, so nothing floats: the handle rails run from just past the axle,
+    # flat under the tray bottom (the tray sits on them) and up to the grips; legs, stays and grips start and end on a
+    # rail's centre line or inside the part they meet; the feet stand on the ground (z = 0).
+    axle_y, axle_z = -0.82, 0.19
+    rail_r, rail_x = 0.016, 0.155
+    tray_floor = 0.34                       # underside of the tray (out_rings[0])
+    rail_z = tray_floor - 0.011             # rail top 2-5 mm into the tray bottom (it is 1.5 cm thick there)
     for s in (-1, 1):
-        b.tube([(s * 0.10, -0.80, 0.25), (s * 0.20, -0.30, 0.36), (s * 0.27, 0.35, 0.42), (s * 0.29, 0.85, 0.52)],
-               0.016, "steel_dark", sides=5)
-        b.tube([(s * 0.29, 0.85, 0.52), (s * 0.30, 1.05, 0.55)], 0.019, "rubber", sides=4)
-        # Leg and foot.
-        b.tube([(s * 0.26, 0.20, 0.40), (s * 0.27, 0.30, 0.02), (s * 0.27, 0.42, 0.02), (s * 0.27, 0.45, 0.40)], 0.012,
-               "steel_dark", sides=4, caps=False)
-    # Wheel (pneumatic tyre, steel hub) at the front.
+        axle = Vector((s * 0.105, axle_y, axle_z))
+        front, back = Vector((s * rail_x, -0.16, rail_z)), Vector((s * rail_x, 0.29, rail_z))
+        grip0, grip1 = Vector((s * 0.29, 0.85, 0.52)), Vector((s * 0.30, 1.05, 0.55))
+        tip = axle + (axle - front).normalized() * 0.03          # the rail ends 3 cm past the axle
+        # The last 3 cm run along the grip's axis, inside the grip.
+        rail = [tip, front, back, grip0, grip0 + (grip1 - grip0).normalized() * 0.03]
+        _mitred_tube(b, rail, rail_r, "steel_dark", sides=5)
+        # Grip: a sleeve over the rail end (inradius 18 mm > rail 16 mm, so the rail never shows through).
+        _mitred_tube(b, [grip0, grip1], 0.021, "rubber", sides=6)
+
+        def on_rail(y):
+            pts = rail[:-1]
+            for p, q in zip(pts, pts[1:]):
+                if min(p.y, q.y) <= y <= max(p.y, q.y):
+                    return p.lerp(q, (y - p.y) / (q.y - p.y))
+            raise ValueError(y)
+
+        # Leg and foot: both uprights end on the rail's centre line (open ends hidden inside it), the foot on the slab.
+        leg_r = 0.012
+        m = b.mark()
+        _mitred_tube(b, [on_rail(0.20), (s * 0.20, 0.30, leg_r), (s * 0.20, 0.42, leg_r), on_rail(0.45)], leg_r,
+                     "steel_dark", sides=4, caps=False)
+        low = min(v.co.z for v in b.since(m))
+        for v in b.since(m):
+            if v.co.z < 0.05:
+                v.co.z -= low
+        # Front stay: from the rail near the wheel up to just under the tray's front lip, its top end buried 6 mm in
+        # the tray wall (the wall is 1.6 cm thick there; inward normal of the front wall (0, 0.65, 0.76)).
+        lip = Vector((s * 0.15, -0.32, 0.46)).lerp(Vector((s * 0.15, -0.53, 0.64)), 0.8)
+        _mitred_tube(b, [on_rail(-0.60), lip + Vector((0, 0.65, 0.76)) * 0.006], 0.009, "steel_dark", sides=4,
+                     caps=False)
+    # Wheel (pneumatic tyre, steel hub) at the front: one closed revolve (hub disc, tyre, hub disc), so the normals
+    # recalculation can point every face outwards; the separate open hub discs used to end up inside out.
     m = b.mark()
-    b.lathe([(0.10, -0.04), (0.185, -0.035), (0.19, 0.0), (0.185, 0.035), (0.10, 0.04)], "tyre",
-            sides=9, close=(False, False))
-    b.lathe([(0.10, 0.04), (0.0, 0.03)], "galvanised", sides=9, close=(False, False))
-    b.lathe([(0.10, -0.04), (0.0, -0.03)], "galvanised", sides=9, close=(False, False))
-    b.transform(m, Matrix.Translation((0, -0.82, 0.19)) @ rot("Y", 90))
-    b.tube([(-0.11, -0.82, 0.19), (0.11, -0.82, 0.19)], 0.01, "steel_dark", sides=4)
+    b.lathe([(0.0, -0.03), (0.10, -0.04), (0.185, -0.035), (0.19, 0.0), (0.185, 0.035), (0.10, 0.04), (0.0, 0.03)],
+            "tyre", sides=9, close=(False, False), part_fn=lambda i, k: "galvanised" if i in (0, 5) else "tyre")
+    b.transform(m, Matrix.Translation((0, axle_y, axle_z)) @ rot("Y", 90))
+    # Axle through both rail ends (1.4 cm stubs outside), and a hub sleeve with spacers from rail to rail.
+    _mitred_tube(b, [(-0.135, axle_y, axle_z), (0.135, axle_y, axle_z)], 0.011, "steel_dark", sides=6)
+    _mitred_tube(b, [(-0.095, axle_y, axle_z), (0.095, axle_y, axle_z)], 0.022, "galvanised", sides=6)
     return b.to_object("Wheelbarrow", smooth_angle=45)
+
+
+def _mitred_tube(b, pts, radius, part, sides=6, caps=True):
+    """
+    Like Builder.tube, but each inner ring lies in the bisector plane of its bend and is stretched by 1 / cos(half
+    angle) across it, so a bent bar keeps its full thickness at the corner instead of pinching.
+    """
+    pts = [Vector(p) for p in pts]
+    n = len(pts)
+    rings = []
+    prev_u = None
+    for i, p in enumerate(pts):
+        bend, stretch = None, 1.0
+        if 0 < i < n - 1:
+            d1, d2 = (p - pts[i - 1]).normalized(), (pts[i + 1] - p).normalized()
+            d = (d1 + d2).normalized()
+            if (d2 - d1).length > 1e-6:
+                bend, stretch = (d2 - d1).normalized(), 1.0 / max(d1.dot(d), 0.2)
+        else:
+            d = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
+        if prev_u is None:
+            ref = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+            u = d.cross(ref).normalized()
+        else:
+            u = (prev_u - d * prev_u.dot(d)).normalized()
+        prev_u = u
+        w = d.cross(u)
+        ring = []
+        for k in range(sides):
+            o = (u * math.cos(2 * math.pi * k / sides) + w * math.sin(2 * math.pi * k / sides)) * radius
+            if bend is not None:
+                o += bend * o.dot(bend) * (stretch - 1.0)
+            ring.append(b.bm.verts.new(p + o))
+        rings.append(ring)
+    for ra, rb in zip(rings, rings[1:]):
+        for k in range(sides):
+            j = (k + 1) % sides
+            b.face([ra[k], ra[j], rb[j], rb[k]], part)
+    if caps:
+        b.face(list(reversed(rings[0])), part)
+        b.face(rings[-1], part)
+    return rings
 
 
 def shovel():
