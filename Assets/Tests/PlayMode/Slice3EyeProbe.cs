@@ -297,7 +297,8 @@ public class Slice3EyeProbe
             }
             Debug.Log($"[S3Probe] harness action {guided.Find("harness").State}");
             // Back onto the pallets: released within 0.4 m of their top it settles there.
-            rightAnchorAt = rightAnchorAt.Value + (grab.RestPosition - grab.Target.position);
+            // Harness v3: the grip (the held harness's D-ring) onto the heap's grip on the pallets.
+            rightAnchorAt = rightAnchorAt.Value + (grab.RestGripPosition - grab.GripPosition);
             yield return Frames(2);
             rightInput = default;
             yield return Seconds(0.6f);

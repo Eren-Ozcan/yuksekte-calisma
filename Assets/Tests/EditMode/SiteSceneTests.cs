@@ -878,10 +878,30 @@ public class SiteSceneTests
             else siteTriangles += t;
             byName[r.name] = (byName.TryGetValue(r.name, out var sum) ? sum : 0) + t;
         }
+        // Skinned meshes count too (harness v3, 2026-12-17: the held harness is the first in the scene); the OVR hands'
+        // meshes come from the runtime and have none in the editor.
+        int skinnedWithMesh = 0;
+        foreach (var r in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (r.sharedMesh == null) continue;
+            skinnedWithMesh++;
+            int t = 0;
+            for (int sub = 0; sub < r.sharedMesh.subMeshCount; sub++) t += (int)(r.sharedMesh.GetIndexCount(sub) / 3);
+            triangles += t;
+            if (InBedroom(r.transform.position)) bedroomTriangles += t;
+            else siteTriangles += t;
+            byName[r.name] = (byName.TryGetValue(r.name, out var sum) ? sum : 0) + t;
+        }
+        // The resting heap and the held harness are never shown at the same time (HarnessGrab swaps them): one item, the
+        // larger of the two. Both are counted above, so the smaller comes off again.
+        int harnessShared = HarnessPairSmaller();
+        triangles -= harnessShared;
+        siteTriangles -= harnessShared;
         // Where the triangles go, so the budget can be tuned from a batch log.
         Debug.Log("[RenderCost] largest: " + string.Join(", ",
             byName.OrderByDescending(p => p.Value).Take(14).Select(p => $"{p.Key}={p.Value}")));
-        int dynamicRenderers = renderers.Count(r => !GameObjectUtility.GetStaticEditorFlags(r.gameObject).HasFlag(StaticEditorFlags.BatchingStatic));
+        int dynamicRenderers = renderers.Count(r => !GameObjectUtility.GetStaticEditorFlags(r.gameObject).HasFlag(StaticEditorFlags.BatchingStatic))
+            + skinnedWithMesh;
         int materials = renderers.Select(r => r.sharedMaterial).Distinct().Count();
         TestContext.WriteLine($"[RenderCost] renderers={renderers.Length} dynamic={dynamicRenderers} materials={materials} triangles={triangles}");
         Debug.Log($"[RenderCost] renderers={renderers.Length} dynamic={dynamicRenderers} materials={materials} triangles={triangles}");
@@ -897,6 +917,29 @@ public class SiteSceneTests
         // 160 (was 150): the torso and its parts (2026-12-10). 170: the eight walk-mode walls (2026-12-13); each is
         // switched off while invisible and at most three are near the head at once.
         Assert.Less(dynamicRenderers, 170, "renderers that are not static batched (upper bound on draw calls per eye from these)");
+    }
+
+    /// <summary>
+    /// The triangles of the smaller of the harness's two models (the resting heap and the held, skinned harness), which
+    /// HarnessGrab never shows together; 0 without a held model.
+    /// </summary>
+    internal static int HarnessPairSmaller()
+    {
+        var grab = Object.FindFirstObjectByType<HarnessGrab>(FindObjectsInactive.Include);
+        if (grab == null || grab.Target == null || grab.HeldModel == null) return 0;
+        return Mathf.Min(Triangles(grab.Target), Triangles(grab.HeldModel));
+    }
+
+    static int Triangles(Transform root)
+    {
+        int t = 0;
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            Mesh mesh = r is SkinnedMeshRenderer s ? s.sharedMesh : (r.TryGetComponent<MeshFilter>(out var f) ? f.sharedMesh : null);
+            if (mesh == null) continue;
+            for (int sub = 0; sub < mesh.subMeshCount; sub++) t += (int)(mesh.GetIndexCount(sub) / 3);
+        }
+        return t;
     }
 
     static IEnumerable<Vector3> WorldVertices(MeshRenderer r)

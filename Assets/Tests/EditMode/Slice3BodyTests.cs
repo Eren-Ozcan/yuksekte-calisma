@@ -19,7 +19,8 @@ public class Slice3BodyTests
     const float Dt = 1f / 72f;
     const string HandsFolder = "Assets/Models/Hands/";
     // Contract and decision A numbers.
-    const float Upper = 0.30f, Fore = 0.192f, Reach = Upper + Fore, MaxStretch = 1.10f;
+    // MaxStretch 1.15 since the headset verdict of 2026-12-16 (was 1.10).
+    const float Upper = 0.30f, Fore = 0.192f, Reach = Upper + Fore, MaxStretch = 1.15f;
     const float SleeveEndBack = 0.078f;
     const float StepThreshold = 0.2f;
 
@@ -188,8 +189,8 @@ public class Slice3BodyTests
         Assert.Greater(Vector3.Dot(local * Vector3.right, Vector3.forward), 0.99f, "watch +x to the fingers");
         Assert.Greater(Vector3.Dot(local * Vector3.up, Vector3.up), 0.99f, "watch +y out of the back of the hand");
 
-        var torso = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Boots/Torso_v4.fbx");
-        Assert.IsNotNull(torso, "Torso_v4.fbx");
+        var torso = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Boots/Torso_v5.fbx");
+        Assert.IsNotNull(torso, "Torso_v5.fbx");
         foreach (var (name, side) in new[] { ("ShoulderL", -1f), ("ShoulderR", 1f) })
         {
             var shoulder = FindDeep(torso.transform, name);
@@ -197,7 +198,8 @@ public class Slice3BodyTests
             var expected = new Vector3(side * FeetStandIn.ShoulderMesh.x, FeetStandIn.ShoulderMesh.y, FeetStandIn.ShoulderMesh.z);
             Assert.Less(Vector3.Distance(torso.transform.InverseTransformPoint(shoulder.position), expected), 1e-3f, $"{name} in mesh space");
         }
-        // The sleeves: unit length along +y, two slots (jacket, dark lining at the hem) on the forearm.
+        // The sleeves: unit length along +y. Since the v8 kit (2026-12-17) one slot, the gloves' palette, for the whole
+        // upper body: the hem's inside closes in jacket cloth (v7's second slot, a dark lining, read as a hollow tube).
         foreach (var name in new[] { "UpperArm", "Forearm" })
         {
             var mesh = AssetDatabase.LoadAllAssetsAtPath($"Assets/Models/Boots/{name}.fbx").OfType<Mesh>().FirstOrDefault();
@@ -211,9 +213,12 @@ public class Slice3BodyTests
             Debug.Log($"[Slice3Body] {name}: {mesh.subMeshCount} submeshes; {string.Join("; ", info)}");
             Assert.Greater(mesh.bounds.max.y, 0.95f, $"{name}: reaches y = 1 (unit length)");
         }
-        var forearm = AssetDatabase.LoadAllAssetsAtPath("Assets/Models/Boots/Forearm.fbx").OfType<Mesh>().First();
-        Assert.AreEqual(2, forearm.subMeshCount, "Forearm: jacket and lining");
-        Assert.Greater(forearm.GetIndices(1).Select(i => forearm.vertices[i].y).Average(), 0.7f, "slot 1 is the lining at the hem end");
+        foreach (var path in new[] { "Assets/Models/Boots/UpperArm.fbx", "Assets/Models/Boots/Forearm.fbx", "Assets/Models/Boots/Torso_v5.fbx" })
+        {
+            var mesh = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Mesh>().First();
+            Assert.AreEqual(1, mesh.subMeshCount, $"{path}: one material slot (the kit's palette)");
+            Assert.IsTrue(mesh.uv != null && mesh.uv.Length == mesh.vertexCount, $"{path}: palette UVs");
+        }
     }
 
     // ---- Point 2: the watch on the held left controller sits on the glove's WatchMount ----
@@ -295,7 +300,9 @@ public class Slice3BodyTests
             var sleeveEnd = FindDeep(right ? hands.RightGlove : hands.LeftGlove, "SleeveEnd");
             float miss = Vector3.Distance(SegmentEnd(fore), sleeveEnd.position);
             Assert.Less(miss, 0.01f, $"W2 test 3 (decision A): the {side} forearm ends {miss * 100f:0.0} cm from the glove's SleeveEnd");
-            Assert.Less(Vector3.Distance(upper.position, feet.ShoulderPoint(right)), 1e-4f, $"{side}: the upper arm starts at the shoulder");
+            // Since the headset verdict of 2026-12-16 the shoulder end gives way by a few millimetres when no elbow keeps the
+            // wrist inside its limits (ArmRig.SolveHand); it was exact (1e-4) before.
+            Assert.Less(Vector3.Distance(upper.position, feet.ShoulderPoint(right)), 0.01f, $"{side}: the upper arm starts at the shoulder");
             Assert.Less(Vector3.Distance(SegmentEnd(upper), fore.position), 1e-3f, $"{side}: the two sleeves meet at the elbow");
             Assert.AreEqual(Upper, upper.localScale.y, 1e-3f, $"{side}: in reach the upper arm is not stretched");
             Assert.AreEqual(Fore, fore.localScale.y, 1e-3f, $"{side}: nor the forearm");
@@ -309,32 +316,300 @@ public class Slice3BodyTests
         Assert.AreEqual(0.38f, Vector3.Distance(feet.ShoulderPoint(false), feet.ShoulderPoint(true)), 1e-3f, "shoulder width");
     }
 
+    // Changed with the headset verdict of 2026-12-16 (the sleeve's hem hung open away from the glove): 105 % and 115 % of
+    // the reach now still meet the glove (shoulder slide, hem slide along the cuff, up to 15 % stretch); the sleeve ends
+    // short only beyond ArmRig.ReachLimit.
     [Test]
-    public void Arms_At115PercentOfReach_EndShort_NoSegmentStretchedOver10Percent()
+    public void Arms_At115PercentOfReach_StillMeetTheGlove_BeyondTheReachLimitEndShort_NoSegmentStretchedOver15Percent()
     {
         var hands = MakeHands(out var leftAnchor, out var rightAnchor);
         var feet = MakeBody(out _, out var head, hands);
         var arms = feet.GetComponent<ArmRig>();
         PoseHead(head, new Vector3(0f, 1.575f, -0.6f), Quaternion.identity);
         feet.Follow(Dt);
-        foreach (float part in new[] { 1.05f, 1.15f })
+        float limit = ArmRig.ReachLimit(settings);
+        foreach (float distance in new[] { 1.05f * Reach, 1.15f * Reach, limit - 0.01f, limit + 0.05f })
         {
             Vector3 s = feet.ShoulderPoint(true);
-            Vector3 goal = s + new Vector3(0.3f, -0.4f, 0.8f).normalized * Reach * part;
+            Vector3 goal = s + new Vector3(0.3f, -0.4f, 0.8f).normalized * distance;
             PutSleeveEnd(hands, rightAnchor, true, goal);
             feet.Follow(Dt);
             var upper = arms.UpperArm(true);
             var fore = arms.Forearm(true);
-            Assert.LessOrEqual(upper.localScale.y / Upper, MaxStretch + 1e-3f, $"{part:P0}: the upper arm stretched no more than 10 %");
-            Assert.LessOrEqual(fore.localScale.y / Fore, MaxStretch + 1e-3f, $"{part:P0}: the forearm stretched no more than 10 %");
-            float miss = Vector3.Distance(SegmentEnd(fore), goal);
-            if (part < MaxStretch) Assert.Less(miss, 0.01f, "105 %: stretched, still on the SleeveEnd");
+            Assert.LessOrEqual(upper.localScale.y / Upper, MaxStretch + 1e-3f, $"{distance:0.000} m: the upper arm stretched no more than 15 %");
+            Assert.LessOrEqual(fore.localScale.y / Fore, MaxStretch + 1e-3f, $"{distance:0.000} m: the forearm stretched no more than 15 %");
+            float gap = CuffGap(hands, true, SegmentEnd(fore));
+            if (distance < limit) Assert.Less(gap, 0.002f, $"{distance:0.000} m (limit {limit:0.000}): the sleeve meets the glove's cuff, {gap * 100f:0.0} cm off");
             else
             {
-                Assert.Greater(miss, 0.02f, "115 %: the sleeve ends short of the glove (2.5 cm short at 110 %)");
-                Assert.Less(Vector3.Angle(SegmentEnd(fore) - s, goal - s), 0.5f, "straight towards the glove");
+                Assert.Greater(Vector3.Distance(SegmentEnd(fore), goal), 0.02f, "beyond the reach limit: the sleeve ends short of the glove");
+                Assert.Less(Vector3.Angle(SegmentEnd(fore) - arms.Root(true), goal - arms.Root(true)), 0.5f, "straight towards the glove");
             }
         }
+    }
+
+    /// <summary>
+    /// How far the sleeve's end is from the glove's cuff: the stretch of the glove's axis from its SleeveEnd back by the
+    /// cuff slide (the hem may sit anywhere on it and still cover the cuff).
+    /// </summary>
+    float CuffGap(ControllerHands hands, bool right, Vector3 hem)
+    {
+        Assert.IsTrue(hands.TryGetSleeveEnd(right, out Vector3 end, out Quaternion glove), "test: the glove shows");
+        Vector3 back = end - glove * Vector3.forward * settings.armCuffSlide;
+        Vector3 ab = end - back;
+        float t = Mathf.Clamp01(Vector3.Dot(hem - back, ab) / Mathf.Max(1e-10f, ab.sqrMagnitude));
+        return Vector3.Distance(hem, back + ab * t);
+    }
+
+    // ---- Headset verdict 2026-12-16: the arm follows the hand (wrist within its limits) ----
+
+    [TestCase("held low", 0.20f, -0.50f, 0.32f, 25f, -10f, 20f)]
+    [TestCase("palm down", 0.20f, -0.45f, 0.35f, 15f, -5f, 90f)]
+    [TestCase("palm up", 0.18f, -0.45f, 0.35f, 15f, -5f, -80f)]
+    [TestCase("fingers in", 0.15f, -0.40f, 0.35f, 10f, -60f, 10f)]
+    [TestCase("fingers down", 0.24f, -0.60f, 0.20f, 70f, 0f, 0f)]
+    [TestCase("watch glance", 0.08f, -0.32f, 0.32f, 10f, -80f, 80f)]
+    [TestCase("reach to the side", 0.62f, -0.30f, 0.15f, 10f, 70f, 10f)]
+    [TestCase("near the chest", 0.12f, -0.42f, 0.18f, 0f, -40f, 30f)]
+    [TestCase("reaching far", 0.25f, -0.25f, 0.55f, 10f, -5f, 10f)]
+    public void Arms_FollowTheHand_TheWristStaysWithin60And25Degrees_TheSleeveMeetsTheGlove(string pose, float x, float y, float z,
+        float pitch, float yaw, float roll)
+    {
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var arms = feet.GetComponent<ArmRig>();
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        PoseHead(head, neck, Quaternion.Euler(35f, 0f, 0f));
+        Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+        foreach (bool right in new[] { false, true })
+        {
+            float side = right ? 1f : -1f;
+            Transform anchor = right ? rightAnchor : leftAnchor;
+            Quaternion rotation = Quaternion.Euler(pitch, yaw * side, roll * side);
+            Vector3 offset = new Vector3(hands.WristOffset.x * side, hands.WristOffset.y, hands.WristOffset.z);
+            anchor.SetPositionAndRotation(level + new Vector3(x * side, y, z) - rotation * offset, rotation);
+        }
+        for (int i = 0; i < 30; i++) feet.Follow(Dt);
+        foreach (bool right in new[] { false, true })
+        {
+            string which = $"{pose}, {(right ? "right" : "left")}";
+            Vector2 wrist = arms.Wrist(right);
+            Assert.LessOrEqual(Mathf.Abs(wrist.x), settings.armWristFlex + 2f, $"{which}: wrist flexion {wrist.x:0} degrees");
+            Assert.LessOrEqual(Mathf.Abs(wrist.y), settings.armWristSide + 2f, $"{which}: wrist side bend {wrist.y:0} degrees");
+            float gap = CuffGap(hands, right, arms.End(right));
+            Assert.Less(gap, 0.002f, $"{which}: the sleeve meets the glove ({gap * 100f:0.0} cm off)");
+            Assert.LessOrEqual(Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)), settings.armShoulderReach + 1e-3f,
+                $"{which}: the shoulder gives way at most armShoulderReach");
+        }
+    }
+
+    // Harness frames 2026-12-17: with the hand up and to the left a thin dark blade crossed the view; it was the upper arm
+    // passing 4.5 cm from the eye, cut open by the headset's near plane (CenterEyeAnchor, 0.10 m). No sleeve vertex may
+    // come within 0.12 m of the eye, and no torso vertex within the near plane, for hands above the head and far out.
+    [TestCase("up ahead", 0.10f, 0.30f, 0.45f, -30f, 0f, 0f)]
+    [TestCase("up and across (harness swing)", -0.20f, 0.35f, 0.45f, -30f, -20f, 0f)]
+    [TestCase("overhead", 0.10f, 0.45f, 0.15f, -80f, 0f, 0f)]
+    [TestCase("overhead, behind", 0.15f, 0.40f, -0.05f, -90f, 0f, 0f)]
+    [TestCase("across the face", -0.15f, 0.05f, 0.25f, 0f, -60f, 0f)]
+    [TestCase("far to the side", 0.65f, -0.10f, 0.05f, 0f, 80f, 0f)]
+    [TestCase("far to the side, high", 0.55f, 0.20f, 0.00f, -30f, 80f, 0f)]
+    [TestCase("far to the side, behind", 0.50f, -0.20f, -0.25f, 0f, 110f, 0f)]
+    public void Arms_HandAboveTheHeadOrFarOut_NoBodyInsideEitherEyesNearPlane_SleeveOnTheGloveWithinReach(string pose, float x,
+        float y, float z, float pitch, float yaw, float roll)
+    {
+        const float EyeNear = RigPlacement.EyeNearClip;
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var upperMesh = AssetDatabase.LoadAllAssetsAtPath("Assets/Models/Boots/UpperArm.fbx").OfType<Mesh>().First();
+        var foreMesh = AssetDatabase.LoadAllAssetsAtPath("Assets/Models/Boots/Forearm.fbx").OfType<Mesh>().First();
+        var torsoMesh = AssetDatabase.LoadAllAssetsAtPath("Assets/Models/Boots/Torso_v5.fbx").OfType<Mesh>().First();
+        Debug.Log($"[Slice3Body] sleeve radius: upper arm {upperMesh.vertices.Max(v => new Vector2(v.x, v.z).magnitude):0.000} m, forearm {foreMesh.vertices.Max(v => new Vector2(v.x, v.z).magnitude):0.000} m");
+        foreach (var (name, mesh) in new[] { ("UpperArmLeft", upperMesh), ("ForearmLeft", foreMesh), ("UpperArmRight", upperMesh), ("ForearmRight", foreMesh) })
+            feet.transform.Find(name).GetComponent<MeshFilter>().sharedMesh = mesh;
+        var torso = feet.transform.Find("Torso");
+        torso.gameObject.AddComponent<MeshFilter>().sharedMesh = torsoMesh;
+        torso.gameObject.AddComponent<MeshRenderer>();
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        var failures = new List<string>();
+        foreach (float headPitch in new[] { 0f, -25f })
+        {
+            PoseHead(head, neck, Quaternion.Euler(headPitch, 0f, 0f));
+            Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+            foreach (bool right in new[] { false, true })
+            {
+                float side = right ? 1f : -1f;
+                Transform anchor = right ? rightAnchor : leftAnchor;
+                Quaternion rotation = Quaternion.Euler(pitch, yaw * side, roll * side);
+                Vector3 offset = new Vector3(hands.WristOffset.x * side, hands.WristOffset.y, hands.WristOffset.z);
+                anchor.SetPositionAndRotation(level + new Vector3(x * side, y, z) - rotation * offset, rotation);
+            }
+            for (int i = 0; i < 60; i++) feet.Follow(Dt);
+            Vector3 eye = head.position;
+            float Nearest(Transform part)
+            {
+                var m = part.localToWorldMatrix;
+                return part.GetComponent<MeshFilter>().sharedMesh.vertices.Min(v => Vector3.Distance(m.MultiplyPoint3x4(v), eye));
+            }
+            var report = new List<string>();
+            foreach (var name in new[] { "UpperArmLeft", "ForearmLeft", "UpperArmRight", "ForearmRight" })
+            {
+                var part = feet.transform.Find(name);
+                Assert.IsTrue(part.gameObject.activeSelf, $"{pose}: {name} shows");
+                float nearest = Nearest(part);
+                report.Add($"{name} {nearest:0.000}");
+            }
+            float torsoNearest = Nearest(torso);
+            report.Add($"torso {torsoNearest:0.000}");
+            // Each eye of the headset (ArmRig.EyeHalfSpacing either side of the centre) clips at view depth EyeNear over its
+            // whole view (Quest 3 about 110 by 96 degrees each eye): no body vertex may lie in front of an eye nearer than
+            // that inside the near plane's rectangle (the blade in the harness frames of 2026-12-17 was such a cut).
+            int InsideEyeNearPlane(Transform part, float withinDegrees)
+            {
+                var m = part.localToWorldMatrix;
+                float halfWidth = EyeNear * Mathf.Tan(56f * Mathf.Deg2Rad), halfHeight = EyeNear * Mathf.Tan(50f * Mathf.Deg2Rad);
+                int count = 0;
+                foreach (float eyeSide in new[] { -ArmRig.EyeHalfSpacing, ArmRig.EyeHalfSpacing })
+                {
+                    Vector3 eyeAt = eye + head.right * eyeSide;
+                    foreach (var v in part.GetComponent<MeshFilter>().sharedMesh.vertices)
+                    {
+                        Vector3 view = Quaternion.Inverse(head.rotation) * (m.MultiplyPoint3x4(v) - eyeAt);
+                        if (view.z > 0f && view.z < EyeNear && Mathf.Abs(view.x) < halfWidth && Mathf.Abs(view.y) < halfHeight &&
+                            Vector3.Angle(Vector3.forward, view) < withinDegrees) count++;
+                    }
+                }
+                return count;
+            }
+            var arms = feet.GetComponent<ArmRig>();
+            foreach (bool right in new[] { false, true })
+            {
+                // The hem may slide back along the glove's cuff (armCuffSlide): that is still on the glove.
+                Assert.IsTrue(hands.TryGetSleeveEnd(right, out var sleeveEnd, out var gloveRotation));
+                float gap = ArmRig.SegmentDistance(arms.End(right), sleeveEnd - gloveRotation * Vector3.forward * settings.armCuffSlide, sleeveEnd);
+                float reach = Vector3.Distance(feet.ShoulderPoint(right), arms.Target(right)) / ArmRig.ReachLimit(settings);
+                report.Add($"{(right ? "right" : "left")} sleeve end to glove {gap:0.000} m at {reach:0.00} of the reach limit");
+                // Within reach the sleeve stays on the glove: the arm moves off the eyes, it does not end short.
+                if (reach < 0.97f && gap > 0.005f) failures.Add($"{pose}, head pitch {headPitch}: the {(right ? "right" : "left")} sleeve ends {gap:0.000} m from the glove");
+            }
+            foreach (var name in new[] { "UpperArmLeft", "ForearmLeft", "UpperArmRight", "ForearmRight", "Torso" })
+            {
+                int inside = InsideEyeNearPlane(feet.transform.Find(name), 90f);
+                if (inside > 0)
+                {
+                    report.Add($"{name} vertices in an eye's near plane: {inside}");
+                    failures.Add($"{pose}, head pitch {headPitch}: {inside} {name} vertices inside an eye's near plane");
+                }
+            }
+            Assert.GreaterOrEqual(torsoNearest, EyeNear, $"{pose}, head pitch {headPitch}: the torso {torsoNearest:0.000} m from the eye");
+            Debug.Log($"[Slice3Body] eye clearance, {pose}, head pitch {headPitch}: " + string.Join(", ", report) +
+                      $"; right shoulder {feet.ShoulderPoint(true) - eye} from the eye");
+        }
+        Assert.IsEmpty(failures, string.Join("; ", failures));
+    }
+
+    [Test]
+    public void Arms_HandRisingUpAcrossTheFaceAndOut_TheArmNeverJumps_AndKeepsOffTheEye()
+    {
+        // The arm turning off the eye (ArmRig.EyeClearance) must not pop as the hand crosses into and out of it: the
+        // right hand goes from held low, up across the face to the harness-swing spot (out of reach), then far right.
+        var hands = MakeHands(out _, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var arms = feet.GetComponent<ArmRig>();
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        PoseHead(head, neck, Quaternion.identity);
+        Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+        var path = new[] { (new Vector3(0.20f, -0.50f, 0.32f), new Vector3(25f, -10f, 20f)), (new Vector3(-0.15f, 0.05f, 0.25f), new Vector3(0f, -60f, 0f)),
+                           (new Vector3(-0.20f, 0.35f, 0.45f), new Vector3(-30f, -20f, 0f)), (new Vector3(0.10f, 0.45f, 0.15f), new Vector3(-80f, 0f, 0f)),
+                           (new Vector3(0.65f, -0.10f, 0.05f), new Vector3(0f, 80f, 0f)) };
+        float worstElbow = 0f, worstEnd = 0f, nearest = float.MaxValue, worstFore = 0f, worstHand = 0f;
+        Vector3 lastTarget = Vector3.zero;
+        var legGap = new float[path.Length - 1];
+        string where = "";
+        Vector3 lastElbow = Vector3.zero, lastEnd = Vector3.zero;
+        bool first = true;
+        for (int leg = 0; leg < path.Length - 1; leg++)
+            for (int i = 0; i <= 72; i++)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, i / 72f);
+                Vector3 at = Vector3.Lerp(path[leg].Item1, path[leg + 1].Item1, k);
+                Quaternion rotation = Quaternion.Slerp(Quaternion.Euler(path[leg].Item2), Quaternion.Euler(path[leg + 1].Item2), k);
+                rightAnchor.SetPositionAndRotation(level + at - rotation * hands.WristOffset, rotation);
+                feet.Follow(Dt);
+                Vector3 elbow = arms.Elbow(true), end = arms.End(true);
+                if (!first)
+                {
+                    if (Vector3.Distance(elbow, lastElbow) > worstElbow) { worstElbow = Vector3.Distance(elbow, lastElbow); where = $"leg {leg} step {i}"; }
+                    worstEnd = Mathf.Max(worstEnd, Vector3.Distance(end, lastEnd));
+                    worstHand = Mathf.Max(worstHand, Vector3.Distance(arms.Target(true), lastTarget));
+                }
+                lastTarget = arms.Target(true);
+                worstFore = Mathf.Max(worstFore, Vector3.Distance(elbow, end) / settings.armFore);
+                legGap[leg] = Mathf.Max(legGap[leg], Vector3.Distance(end, arms.Target(true)));
+                first = false;
+                lastElbow = elbow;
+                lastEnd = end;
+                foreach (float side in new[] { -ArmRig.EyeHalfSpacing, ArmRig.EyeHalfSpacing })
+                    nearest = Mathf.Min(nearest, ArmRig.SegmentDistance(head.position + head.right * side, arms.Root(true), elbow));
+            }
+        Debug.Log($"[Slice3Body] up across the face: elbow moves at most {worstElbow * 100f:0.00} cm a frame ({where}), sleeve end " +
+                  $"{worstEnd * 100f:0.00} cm, hand {worstHand * 100f:0.00} cm, forearm at most {worstFore:0.00} of its length, " +
+                  $"upper arm axis at least {nearest:0.000} m from either eye; sleeve end to glove at most per leg " +
+                  string.Join(", ", legGap.Select(g => g.ToString("0.000"))));
+        // The elbow moves at most 2 cm (or 1.5 times the hand's move) a frame on its own (ArmRig.ElbowStep), plus what the
+        // shoulder end moves (it also moves off the eyes, ArmRig.EyeShift); before 2026-12-17 it jumped up to 8.7 cm here.
+        // The sleeve's end may move more where the arm, out of reach, turns off the eyes (it is then off the glove anyway).
+        Assert.Less(worstElbow, 0.035f, $"the elbow never jumps ({worstElbow * 100f:0.00} cm in one frame at {where})");
+        Assert.Less(worstEnd, 0.06f, $"the sleeve's end never jumps ({worstEnd * 100f:0.00} cm in one frame)");
+        Assert.LessOrEqual(worstFore, 1f + settings.armStretch + 0.03f, "the forearm sleeve is never stretched past its limit");
+        Assert.GreaterOrEqual(nearest, ArmRig.EyeClearance - 0.005f, "the upper arm keeps off both eyes");
+    }
+
+    [Test]
+    public void Arms_HandTurningAndSlidingNearFullReach_TheElbowNeverJumps()
+    {
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var arms = feet.GetComponent<ArmRig>();
+        PoseHead(head, new Vector3(0f, 1.575f, -0.6f), Quaternion.Euler(35f, 0f, 0f));
+        for (int i = 0; i < 30; i++) feet.Follow(Dt);
+        Vector3 shoulder = feet.ShoulderPoint(true);
+        Vector3 way = new Vector3(0.05f, -0.55f, 0.83f).normalized;
+        Vector3 offset = hands.WristOffset;
+        float worst = 0f;
+        string where = "";
+        Vector3 last = Vector3.zero;
+        bool first = true;
+        void Hold(float distance, float yaw, string what)
+        {
+            Quaternion rotation = Quaternion.Euler(10f, yaw, 10f);
+            rightAnchor.SetPositionAndRotation(shoulder + way * distance - rotation * offset, rotation);
+            feet.Follow(Dt);
+            Vector3 elbow = arms.Elbow(true);
+            if (!first && Vector3.Distance(elbow, last) > worst) { worst = Vector3.Distance(elbow, last); where = what; }
+            first = false;
+            last = elbow;
+        }
+        // The hand turns inwards 0 to -70 degrees over 1 s at 0.50 m, then slides out to 0.60 m over 1 s,
+        // turns back at 0.60 m and slides in to 0.40 m.
+        for (int i = 0; i <= 72; i++) Hold(0.50f, -70f * i / 72f, $"turn {-70f * i / 72f:0} deg");
+        for (int i = 0; i <= 72; i++) Hold(Mathf.Lerp(0.50f, 0.60f, i / 72f), -70f, $"slide {Mathf.Lerp(0.50f, 0.60f, i / 72f):0.000} m");
+        for (int i = 0; i <= 72; i++) Hold(0.60f, -70f + 70f * i / 72f, $"turn back at 0.60 m {-70f + 70f * i / 72f:0} deg");
+        for (int i = 0; i <= 72; i++) Hold(Mathf.Lerp(0.60f, 0.40f, i / 72f), 0f, $"slide back {Mathf.Lerp(0.60f, 0.40f, i / 72f):0.000} m");
+        Debug.Log($"[Slice3Body] elbow: largest move in one frame {worst * 100f:0.00} cm ({where})");
+        Assert.Less(worst, 0.015f, $"the elbow jumped {worst * 100f:0.0} cm in one frame ({where})");
+    }
+
+    [Test]
+    public void ArmRig_WristBend_IsZeroAlongTheHand_AndReadsFlexionAndSideBend()
+    {
+        Quaternion glove = Quaternion.Euler(20f, 30f, 10f);
+        Assert.Less(ArmRig.WristBend(glove * Vector3.forward, glove).magnitude, 1e-3f, "a forearm along the hand: no bend");
+        Vector2 flexed = ArmRig.WristBend(glove * Quaternion.AngleAxis(-40f, Vector3.right) * Vector3.forward, glove);
+        Assert.AreEqual(40f, Mathf.Abs(flexed.x), 0.1f, "40 degrees about the glove's x: flexion");
+        Assert.AreEqual(0f, flexed.y, 0.1f);
+        Vector2 sideways = ArmRig.WristBend(glove * Quaternion.AngleAxis(20f, Vector3.up) * Vector3.forward, glove);
+        Assert.AreEqual(20f, Mathf.Abs(sideways.y), 0.1f, "20 degrees about the glove's y: side bend");
+        Assert.AreEqual(0f, sideways.x, 0.1f);
     }
 
     [Test]
@@ -492,35 +767,48 @@ public class Slice3BodyTests
         side.steps += Walk(feet, head, ref neck, Vector3.zero, 2f, Quaternion.identity).steps;
         Assert.GreaterOrEqual(side.steps, 1, "W2 test 4: walking 0.4 m sideways makes at least one step");
         Assert.Less(side.worstPlantedSlide, 0.005f, "no planted boot slid");
-        Assert.Less(Flat(feet.LeftBoot.position - feet.transform.TransformPoint(new Vector3(-0.11f, 0f, 0.02f))).magnitude, 0.05f, "the boots followed");
+        // 0.06 since 2026-12-17 (was 0.05): settle steps now aim under the body point, which the hips follow to within
+        // a couple of centimetres.
+        Assert.Less(Flat(feet.LeftBoot.position - feet.transform.TransformPoint(new Vector3(-0.11f, 0f, 0.02f))).magnitude, 0.06f, "the boots followed");
     }
 
     [Test]
-    public void WalkSteps_TurningInPlace_StepsOnceTheBodyTurnedPast35Degrees_NotBefore()
+    public void WalkSteps_TurningInPlace_BootsPivotAlong_NeverMoreThan25DegreesBehind()
     {
         var feet = MakeBody(out _, out var head);
         Vector3 neck = new Vector3(0f, 1.575f, -1.2f);
         PoseHead(head, neck, Quaternion.identity);
         feet.Follow(Dt);
-        // The head turns 80 degrees: the body follows past its 50 degree head turn, so it faces 30 degrees round: no step.
+        // Changed 2026-12-17 (supervisor review of the headset verdict): the boots pivot along with a turning body and never
+        // lag more than about 25 degrees, so the old "no step before the body has turned 35 degrees" no longer holds; the
+        // head turning 80 degrees at 72 degrees/s turns the body about 30 degrees and the boots keep up.
         int steps = 0;
         int last = -1;
+        float worstLag = 0f;
+        void Lag()
+        {
+            float boots = YawOf(feet.LeftBoot.forward + feet.RightBoot.forward);
+            worstLag = Mathf.Max(worstLag, Mathf.Abs(Mathf.DeltaAngle(boots, YawOf(feet.transform.forward))));
+        }
         for (float yaw = 0f; yaw <= 80f; yaw += 1f)
         {
             PoseHead(head, neck, Quaternion.Euler(0f, yaw, 0f));
             feet.Follow(Dt);
             if (feet.SteppingFoot >= 0 && feet.SteppingFoot != last) steps++;
             last = feet.SteppingFoot;
+            Lag();
         }
-        Assert.AreEqual(0, steps, "the body turned 30 degrees: no step yet");
-        // On to 130 degrees: the body faces 80 degrees round, past 35 from the boots: small steps on the spot.
+        Assert.LessOrEqual(worstLag, 25f, $"the boots keep within 25 degrees of the turning body ({worstLag:0.0})");
+        // On to 130 degrees: small steps on the spot, still within 25 degrees.
         for (float yaw = 80f; yaw <= 130f; yaw += 1f)
         {
             PoseHead(head, neck, Quaternion.Euler(0f, yaw, 0f));
             feet.Follow(Dt);
             if (feet.SteppingFoot >= 0 && feet.SteppingFoot != last) steps++;
             last = feet.SteppingFoot;
+            Lag();
         }
+        Assert.LessOrEqual(worstLag, 25f, $"the boots keep within 25 degrees of the turning body ({worstLag:0.0})");
         for (int i = 0; i < 200; i++)
         {
             feet.Follow(Dt);
@@ -616,7 +904,8 @@ public class Slice3BodyTests
                   $"planted slide {turn.worstPlantedSlide * 1000f:0.0} mm");
         Assert.GreaterOrEqual(turn.steps, 3, "turning in place makes steps");
         Assert.Less(turn.worstPlantedSlide, 0.005f, "turning: no planted boot slides");
-        Assert.Less(trailing, 75f, "the boots keep up with a held turn");
+        // 25 degrees since the supervisor review of 2026-12-17 (was 75: the boots trailed a held stick turn by 59).
+        Assert.Less(trailing, 25f, "the boots keep up with a held turn");
         RunFrames(feet, 2f, null);
         foreach (var boot in new[] { feet.LeftBoot, feet.RightBoot })
             Assert.Less(Mathf.Abs(Mathf.DeltaAngle(YawOf(boot.forward), YawOf(feet.transform.forward))), 12f, $"{boot.name} faces the body's way again");
@@ -635,6 +924,135 @@ public class Slice3BodyTests
         feet.Follow(Dt);
         Assert.Less(feet.LeftBoot.position.y, -1.9f, "falling: the left boot goes down with the rig");
         Assert.Less(feet.RightBoot.position.y, -1.9f, "and the right");
+    }
+
+    // ---- Headset verdict 2026-12-16: the steps rocked side to side, crossed and stretched into long diagonals ----
+
+    /// <summary>A planted boot's sideways place in the hips' frame (negative: left of the midline).</summary>
+    static float SideOf(FeetStandIn feet, Transform boot) => feet.transform.InverseTransformPoint(boot.position).x;
+
+    [TestCase(72f)]
+    [TestCase(30f)]
+    public void WalkBody_StraightAlongThePlankWithHeadSway_HipsSwayUnder2cm_FeetUnderTheBody_NeverCrossing(float fps)
+    {
+        float dt = 1f / fps;
+        var feet = MakeBody(out _, out var head);
+        Vector3 start = new Vector3(0f, 1.575f, 0.2f);
+        Quaternion Look(float t) => Quaternion.Euler(50f, 3f * Mathf.Sin(2f * Mathf.PI * 0.9f * t + 0.6f), 2f * Mathf.Sin(2f * Mathf.PI * 0.9f * t + 1.2f));
+        for (float t = 0f; t < 1.5f; t += dt) { PoseHead(head, start, Look(0f)); feet.Follow(dt); }
+        float worstSway = 0f, worstReach = 0f, worstLeft = -1f, worstRight = 1f, worstOffPlank = 0f;
+        var order = new List<int>();
+        int last = feet.SteppingFoot;
+        for (float t = 0f; t < 4f; t += dt)
+        {
+            // Walking 0.5 m/s with a real head's sway (3 cm sideways at the stride rate) and bob (1.5 cm), a little yaw and roll.
+            Vector3 neck = start + new Vector3(0.03f * Mathf.Sin(2f * Mathf.PI * 0.9f * t), 0.015f * Mathf.Sin(2f * Mathf.PI * 1.8f * t), 0.5f * t);
+            PoseHead(head, neck, Look(t));
+            feet.Follow(dt);
+            int stepping = feet.SteppingFoot;
+            if (stepping >= 0 && stepping != last) order.Add(stepping);
+            last = stepping;
+            if (t > 1f) worstSway = Mathf.Max(worstSway, Mathf.Abs(feet.transform.position.x));
+            foreach (var boot in new[] { feet.LeftBoot, feet.RightBoot })
+            {
+                worstReach = Mathf.Max(worstReach, Flat(boot.position - feet.transform.position).magnitude);
+                if (boot.position.y < 0.09f) worstOffPlank = Mathf.Max(worstOffPlank, Mathf.Abs(boot.position.x) - 0.145f);
+            }
+            worstLeft = Mathf.Max(worstLeft, SideOf(feet, feet.LeftBoot));
+            worstRight = Mathf.Min(worstRight, SideOf(feet, feet.RightBoot));
+        }
+        Debug.Log($"[Slice3Body] walk {fps} fps: hip sway {worstSway * 100f:0.0} cm, boot reach {worstReach:0.00} m, sides {worstLeft:0.000} / {worstRight:0.000}, steps {string.Join(",", order)}");
+        Assert.Less(worstSway, 0.02f, $"the hips sway {worstSway * 100f:0.0} cm sideways while walking straight (under 2 cm)");
+        Assert.Less(worstLeft, 0f, "the left boot never crosses the body's midline");
+        Assert.Greater(worstRight, 0f, "the right boot never crosses the body's midline");
+        // 0.33 since the supervisor review of 2026-12-17 (the first step left the other boot 0.35 m behind).
+        Assert.Less(worstReach, 0.33f, $"no long diagonal: a boot {worstReach:0.00} m from the hips at most");
+        Assert.LessOrEqual(worstOffPlank, 1e-3f, "planted boots stay on the plank's top (0.4 m wide)");
+        Assert.GreaterOrEqual(order.Count, 5, "walking 2 m makes steps");
+        for (int i = 1; i < order.Count; i++) Assert.AreNotEqual(order[i - 1], order[i], $"steps alternate ({string.Join(",", order)})");
+        // Stopping: both boots side by side under the hips.
+        Vector3 end = start + new Vector3(0f, 0f, 2f);
+        for (float t = 0f; t < 2.5f; t += dt) { PoseHead(head, end, Look(0f)); feet.Follow(dt); }
+        Debug.Log($"[Slice3Body] stopped: stepping {feet.SteppingFoot}, hips {feet.transform.position}, L {feet.LeftBoot.position}, R {feet.RightBoot.position}, body point {feet.BodyPoint}");
+        Assert.AreEqual(-1, feet.SteppingFoot, "standing");
+        Assert.Less(Flat(feet.transform.position - feet.BodyPoint).magnitude, 0.04f, "the hips settle centred under the body (no back lean)");
+        Assert.Less(Mathf.Abs(feet.transform.InverseTransformPoint(feet.LeftBoot.position).z - feet.transform.InverseTransformPoint(feet.RightBoot.position).z), 0.08f,
+            "the boots settle side by side (each within walkStepSettle, 0.04 m, of its spot)");
+        foreach (var (boot, x) in new[] { (feet.LeftBoot, -0.11f), (feet.RightBoot, 0.11f) })
+            Assert.Less(Flat(boot.position - feet.transform.TransformPoint(new Vector3(x, 0f, 0.02f))).magnitude, 0.05f, $"{boot.name} under the hips");
+    }
+
+    [TestCase(72f)]
+    [TestCase(30f)]
+    public void WalkBody_TurnInPlace_SideStep_AndAStandingSway_FeetNeverCrossTheMidline_SwayMakesNoFlailing(float fps)
+    {
+        float dt = 1f / fps;
+        var feet = MakeBody(out _, out var head);
+        Vector3 spot = new Vector3(0f, 1.575f, -1.5f);
+        float worstLeft = -1f, worstRight = 1f;
+        int steps = 0, last = -1;
+        string phase = "stand", whereLeft = "", whereRight = "";
+        float clock = 0f;
+        void Frame(Vector3 neck, Quaternion look)
+        {
+            PoseHead(head, neck, look);
+            feet.Follow(dt);
+            clock += dt;
+            float l = SideOf(feet, feet.LeftBoot), r = SideOf(feet, feet.RightBoot);
+            if (l > worstLeft) { worstLeft = l; whereLeft = $"{phase} at {clock:0.00} s, stepping {feet.SteppingFoot}"; }
+            if (r < worstRight) { worstRight = r; whereRight = $"{phase} at {clock:0.00} s, stepping {feet.SteppingFoot}"; }
+            if (feet.SteppingFoot >= 0 && feet.SteppingFoot != last) steps++;
+            last = feet.SteppingFoot;
+        }
+        for (float t = 0f; t < 1.5f; t += dt) Frame(spot, Quaternion.Euler(45f, 0f, 0f));
+        // Turn 90 degrees right in place over 2 s, hold.
+        phase = "turn";
+        for (float t = 0f; t < 3.5f; t += dt) Frame(spot, Quaternion.Euler(45f, 90f * Mathf.SmoothStep(0f, 1f, t / 2f), 0f));
+        Assert.Greater(steps, 0, "turning 90 degrees in place makes steps");
+        // Side-step 0.4 m to the left (world +z for a body facing +x) at 0.3 m/s, hold.
+        phase = "side-step";
+        for (float t = 0f; t < 3f; t += dt) Frame(spot + Vector3.forward * Mathf.Min(0.4f, 0.3f * t), Quaternion.Euler(45f, 90f, 0f));
+        Vector3 to = spot + Vector3.forward * 0.4f;
+        Assert.Less(Flat((feet.LeftBoot.position + feet.RightBoot.position) * 0.5f - to).magnitude, 0.25f, "the side-step brought the boots along");
+        Assert.Less(worstLeft, 0f, $"turn and side-step: the left boot stays left of the midline ({worstLeft:0.000}, {whereLeft})");
+        Assert.Greater(worstRight, 0f, $"turn and side-step: the right boot stays right of the midline ({worstRight:0.000}, {whereRight})");
+
+        // Standing and looking down, the head swaying 0.18 m to each side (as in the headset run at 140-150 s) with glances
+        // of 40 degrees: the hips stay over the boots, the torso leans; no flailing.
+        for (float t = 0f; t < 2f; t += dt) Frame(to, Quaternion.Euler(60f, 90f, 0f));
+        phase = "sway";
+        int before = steps;
+        Vector3 across = Vector3.forward;
+        for (float t = 0f; t < 10f; t += dt)
+            Frame(to + across * 0.18f * Mathf.Sin(2f * Mathf.PI * 0.4f * t), Quaternion.Euler(60f, 90f + 40f * Mathf.Sin(2f * Mathf.PI * 0.15f * t), 0f));
+        int swaySteps = steps - before;
+        Debug.Log($"[Slice3Body] turn/side/sway {fps} fps: sides {worstLeft:0.000} / {worstRight:0.000}, sway steps {swaySteps}");
+        Assert.LessOrEqual(swaySteps, 2, $"a head swaying 0.18 m each way for 10 s made {swaySteps} steps");
+        Assert.Less(worstLeft, 0f, $"the left boot never crossed the midline ({worstLeft:0.000}, {whereLeft})");
+        Assert.Greater(worstRight, 0f, $"the right boot never crossed the midline ({worstRight:0.000}, {whereRight})");
+    }
+
+    [TestCase(72f)]
+    [TestCase(30f)]
+    public void WalkBody_QuickHeadTurnThenWalkingOn_TheBodyComesRoundWithin0point8s(float fps)
+    {
+        float dt = 1f / fps;
+        var feet = MakeBody(out _, out var head);
+        Vector3 spot = new Vector3(0f, 1.575f, 0.2f);
+        for (float t = 0f; t < 1.5f; t += dt) { PoseHead(head, spot, Quaternion.Euler(45f, 0f, 0f)); feet.Follow(dt); }
+        // The head turns 90 degrees right in 0.3 s, then the trainee walks off that way (+x) at 0.5 m/s.
+        for (float t = 0f; t < 0.3f; t += dt) { PoseHead(head, spot, Quaternion.Euler(45f, 90f * t / 0.3f, 0f)); feet.Follow(dt); }
+        float caughtAt = -1f;
+        for (float t = 0f; t < 2f; t += dt)
+        {
+            PoseHead(head, spot + Vector3.right * 0.5f * t, Quaternion.Euler(45f, 90f, 0f));
+            feet.Follow(dt);
+            float off = Mathf.Abs(Mathf.DeltaAngle(YawOf(feet.transform.forward), 90f));
+            if (caughtAt < 0f && off < 15f) caughtAt = t;
+        }
+        Debug.Log($"[Slice3Body] quick turn then walk {fps} fps: body within 15 degrees after {caughtAt:0.00} s");
+        Assert.GreaterOrEqual(caughtAt, 0f, "the body comes round to the way the trainee walks");
+        Assert.LessOrEqual(caughtAt, 0.8f, $"within 0.8 s of walking on ({caughtAt:0.00} s)");
     }
 
     [Test]
@@ -825,7 +1243,7 @@ public class Slice3NearArrowTests
 /// <summary>
 /// Points 1 and 5 on the built scene (Assets/Scenes/Site.unity, opened read-only, nothing saved): the controller gloves
 /// are the FBX models on the gloves' palette, the left one with its WatchMount; the watch is the worn model; the body has
-/// Torso_v4, four sleeves and the arm rig; and the new parts' renderer count, which the render budget guard
+/// Torso_v5, four sleeves and the arm rig; and the new parts' renderer count, which the render budget guard
 /// (SiteSceneTests.RenderCost) counts.
 /// </summary>
 public class Slice3BodySceneTests
@@ -870,7 +1288,7 @@ public class Slice3BodySceneTests
     }
 
     [Test]
-    public void TheScenesBody_HasTorsoV4_FourSleeves_AndTheArmRig_TheNewPartsCounted()
+    public void TheScenesBody_HasTorsoV5_FourSleeves_AndTheArmRig_TheNewPartsCounted()
     {
         var director = Object.FindFirstObjectByType<FilmDirector>();
         var feet = Field<FeetStandIn>(director, "feet");
@@ -879,7 +1297,8 @@ public class Slice3BodySceneTests
             "the body reads the interaction model (walk-mode steps)");
         var torso = feet.transform.Find("Torso");
         Assert.IsNotNull(torso, "Torso");
-        Assert.AreEqual("Assets/Models/Boots/Torso_v4.fbx", MeshPath(torso.GetComponent<MeshRenderer>()), "the closed torso");
+        Assert.AreEqual("Assets/Models/Boots/Torso_v5.fbx", MeshPath(torso.GetComponent<MeshRenderer>()), "the jacket torso (v8 kit)");
+        Assert.AreEqual("GlovesPalette", torso.GetComponent<MeshRenderer>().sharedMaterial.name, "the torso on the kit's palette");
         var arms = feet.GetComponent<ArmRig>();
         Assert.IsNotNull(arms, "ArmRig on the body");
         Assert.AreEqual(Field<ControllerHands>(director, "controllerGloves"), arms.Hands, "the arms read the gloves");
@@ -891,8 +1310,8 @@ public class Slice3BodySceneTests
             Assert.IsFalse(sleeve.gameObject.activeSelf, $"{name} saved hidden (shown only with its glove)");
             var r = sleeve.GetComponent<MeshRenderer>();
             Assert.AreEqual($"Assets/Models/Boots/{model}.fbx", MeshPath(r), name);
-            Assert.AreEqual("Jacket", r.sharedMaterials[0].name, $"{name}: the jacket");
-            if (r.sharedMaterials.Length > 1) Assert.AreEqual("JacketInside", r.sharedMaterials[1].name, $"{name}: the lining");
+            Assert.AreEqual(1, r.sharedMaterials.Length, $"{name}: one slot");
+            Assert.AreEqual("GlovesPalette", r.sharedMaterials[0].name, $"{name}: the kit's palette (v8: no Jacket materials)");
             var mesh = r.GetComponent<MeshFilter>().sharedMesh;
             for (int sub = 0; sub < mesh.subMeshCount; sub++) sleeveTriangles += (int)(mesh.GetIndexCount(sub) / 3);
         }

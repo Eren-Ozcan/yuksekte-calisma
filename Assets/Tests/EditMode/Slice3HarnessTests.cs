@@ -2,7 +2,7 @@
 // test points), on a stand-in: a pallet stack and a harness made of boxes, the slab top at y = 0, the start spot 0.6 m
 // before the edge, the gap and the plank along +z as in the scene. The hands and the triggers are the HarnessGrab and
 // GuidedActions test hooks; the clock, the detection and the harness are stepped by hand at 72 Hz.
-// Expected numbers are the contract's written out here (0.15 m, 1.5 s, 30 degrees, 0.4 m, 0.3 s, 2 s, 41.1 s), not read
+// Expected numbers are the contract's written out here (0.2 m since harness v3, 1.5 s, 30 degrees, 0.4 m, 0.3 s, 2 s, 41.1 s), not read
 // back from the settings. A second class checks the wiring in the built Site scene.
 using System.Collections.Generic;
 using System.Linq;
@@ -15,7 +15,7 @@ public class Slice3HarnessTests
 {
     const float Dt = 1f / 72f;
     const float EyeHeight = 1.65f;
-    const float Reach = 0.15f;
+    const float Reach = 0.2f;   // 0.15 until harness v3 (2026-12-17)
     const float LookHold = 1.5f;
     const float LookAngle = 30f;
     const float HoldPoint = 41.1f;
@@ -220,35 +220,51 @@ public class Slice3HarnessTests
         Assert.IsTrue(grab.Held, "test setup: the harness is taken");
     }
 
-    // ---- Test point 1: only within 0.15 m and only in the window ----
+    // ---- Test point 1: only within 0.2 m (0.15 before harness v3) and only in the window ----
 
     [Test]
-    public void Take_OnlyWithin15cm_OnlyInTheWindow_ByEitherTriggerOrAPinchOver08()
+    public void Take_OnlyWithin20cm_OnlyInTheWindow_ByEitherTriggerOrAPinchOver08()
     {
         var index = new HarnessGrab.GrabInput(false, true);
         PlayClockOnly(Cue("harness") - 0.5f);
         Assert.IsFalse(TryTake(AboveTheHarness(0f), index), "before `harness`: the window is not open, no take");
 
         RunTo(Cue("harness") + 0.5f);
-        Assert.AreEqual(0.16f, grab.DistanceTo(AboveTheHarness(0.16f)), 1e-4f, "test setup: 0.16 m from the harness box");
-        Assert.IsFalse(TryTake(AboveTheHarness(0.16f), index), "the palm 0.16 m from the harness: out of reach, no take");
+        Assert.AreEqual(Reach + 0.01f, grab.DistanceTo(AboveTheHarness(Reach + 0.01f)), 1e-4f, "test setup: 0.21 m from the harness box");
+        Assert.IsFalse(TryTake(AboveTheHarness(Reach + 0.01f), index), "the palm 0.21 m from the harness: out of reach, no take");
         Assert.IsTrue(grab.Current == HarnessGrab.Pose.Resting, "still on the pallets");
         Assert.AreEqual(0f, Vector3.Distance(harness.position, restPosition), 1e-6f, "not moved by a miss");
-        Assert.IsTrue(TryTake(AboveTheHarness(0.14f), index), "0.14 m: in reach, the index trigger takes it");
+        Assert.IsTrue(TryTake(AboveTheHarness(Reach - 0.01f), index), "0.19 m: in reach, the index trigger takes it");
         RunFor(0.5f);   // let go next to the pallets: it settles back
-        Assert.IsTrue(TryTake(AboveTheHarness(0.14f), new HarnessGrab.GrabInput(true, false)), "the hand trigger takes it too");
+        Assert.IsTrue(TryTake(AboveTheHarness(Reach - 0.01f), new HarnessGrab.GrabInput(true, false)), "the hand trigger takes it too");
         RunFor(0.5f);
         Assert.IsFalse(TryTake(AboveTheHarness(0.05f), new HarnessGrab.GrabInput(false, false, 0.79f)), "a tracked hand's pinch of 0.79: no take");
         Assert.IsTrue(TryTake(AboveTheHarness(0.05f), new HarnessGrab.GrabInput(false, false, 0.81f)), "a pinch of 0.81 takes it");
         RunFor(0.5f);
 
-        // Only a trigger going down in reach takes it: one already held while the hand comes near does not.
+        // Harness v3: a trigger already held while the hand comes near takes it once the hand has stayed in reach 0.3 s.
+        RightHandAt(AboveTheHarness(0.5f), Quaternion.identity);
+        PressRight();
+        RunFor(0.5f);
+        Assert.IsFalse(grab.Held, "held out of reach: nothing");
+        RightHandAt(AboveTheHarness(0.02f), Quaternion.identity);
+        RunFor(0.25f);
+        Assert.IsFalse(grab.Held, "a trigger held since before the hand came near: not yet after 0.25 s in reach");
+        RunFor(0.1f);
+        Assert.IsTrue(grab.Held, "held in reach for 0.3 s: taken");
+        LetGoRight();
+        RunFor(0.5f);
+        // In and out of reach restarts the count.
         RightHandAt(AboveTheHarness(0.5f), Quaternion.identity);
         PressRight();
         Frame();
         RightHandAt(AboveTheHarness(0.02f), Quaternion.identity);
         RunFor(0.2f);
-        Assert.IsFalse(grab.Held, "a trigger held since before the hand came near does not take it");
+        RightHandAt(AboveTheHarness(0.5f), Quaternion.identity);
+        Frame();
+        RightHandAt(AboveTheHarness(0.02f), Quaternion.identity);
+        RunFor(0.2f);
+        Assert.IsFalse(grab.Held, "0.2 s, out, 0.2 s: the 0.3 s in reach must be in one go");
         LetGoRight();
         Frame();
 
@@ -565,6 +581,28 @@ public class Slice3HarnessTests
     }
 
     [Test]
+    public void Action_TheHintHidesWhileTheHarnessIsInTheHand_AndShowsAgainIfPutDownBeforeTheActionIsDone()
+    {
+        RunToHarnessHold();
+        head.rotation = Quaternion.identity;
+        RunFor(6.1f);
+        Assert.IsTrue(hint.Shown, "test setup: the hint shows");
+        // Taken while looking away (so the action stays open): the trainee is doing it, the panel goes.
+        Take(AboveTheHarness(0.03f), Quaternion.identity);
+        head.rotation = Quaternion.Euler(0f, -120f, 0f);
+        Frame();
+        Assert.IsFalse(hint.Shown, "the harness in the hand: no hint over it");
+        RunFor(1f);
+        Assert.IsFalse(hint.Shown, "still none while it is held");
+        Assert.AreEqual(ActionState.Open, guided.Find("harness").State, "test: not done (not looked at)");
+        LetGoRight();
+        RunFor(0.5f);
+        Assert.IsFalse(grab.Held, "test: put back");
+        Assert.IsTrue(hint.Shown, "put down before the action is done: the hint shows again");
+        Assert.AreEqual(HintText, hint.ShownText);
+    }
+
+    [Test]
     public void Action_DroppedIntoTheStreetWhileTheVoiceWaits_EndsAssisted_SoTheFilmCannotGetStuck()
     {
         RunToHarnessHold();
@@ -671,6 +709,19 @@ public class Slice3HarnessSceneTests
         Assert.IsNotNull(model, "the harness model");
         Assert.AreEqual("Harness", model.name);
         StringAssert.StartsWith("PalletStack", model.parent.name, "lying on its pallet stack");
+        Assert.IsNotNull(model.GetComponentInChildren<MeshFilter>(true), "harness v3: the heap is a plain mesh");
+        Assert.IsNotNull(model.Find("GripPoint"), "the heap's GripPoint (where the held harness lands its D-ring)");
+        // Harness v3: the held, skinned harness, hidden until taken.
+        var held = Field<Transform>(grab, "heldModel");
+        Assert.IsNotNull(held, "harness v3: the held harness");
+        var skinned = held.GetComponentInChildren<SkinnedMeshRenderer>(true);
+        Assert.IsNotNull(skinned, "the held harness is a skinned mesh");
+        Assert.AreEqual(15, skinned.bones.Length, "Root and 14 strap bones");
+        Assert.AreEqual(14, skinned.bones.Count(b => b != null && b.name.StartsWith("Strap_")), "14 strap bones");
+        Assert.IsFalse(skinned.enabled, "hidden until it is taken");
+        Assert.IsNotNull(held.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "GripPoint"), "its GripPoint");
+        Assert.AreEqual("WorkingAtHeight/Simple Lit Vertigo", skinned.sharedMaterial.shader.name, "the site shader (the `harness` lightning)");
+        Assert.AreEqual(0, (int)GameObjectUtility.GetStaticEditorFlags(held.gameObject), "it moves: not static");
         Assert.AreSame(Field<CueTimeline>(director, "timeline"), Field<CueTimeline>(grab, "timeline"), "the film's clock");
         Assert.AreSame(Field<PlankMotion>(director, "plank"), Field<PlankMotion>(grab, "plank"), "the plank");
         Assert.AreEqual("StartSpot", Field<Transform>(grab, "startSpot").name, "the start spot (slab top, way to the gap)");

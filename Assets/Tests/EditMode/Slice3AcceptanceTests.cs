@@ -29,7 +29,7 @@ public class Slice3AcceptanceTests
     // W1.3
     const float TurnDeadZone = 0.15f, FullRate = 90f, FullRateTolerance = 10f, MaxFrameStep = 3f;
     // W3
-    const float Reach = 0.15f, LookAngle = 30f, LookHold = 1.5f, HarnessHoldAt = 41.1f, SettleWithin = 0.35f;
+    const float Reach = 0.2f /* 0.15 until harness v3, 2026-12-17 */, LookAngle = 30f, LookHold = 1.5f, HarnessHoldAt = 41.1f, SettleWithin = 0.35f;
     const float GoneAfter = 2f;
 
     /// <summary>The stand-in harness's mesh box in its own space: x +-0.15, y 0 to 0.1 (the pivot on its underside), z +-0.1.</summary>
@@ -573,7 +573,7 @@ public class Slice3AcceptanceTests
     }
 
     [Test]
-    public void W3_Grab_OnlyWithin0point15m_AndOnlyInTheWindowHarnessToNobody()
+    public void W3_Grab_OnlyWithin0point2m_AndOnlyInTheWindowHarnessToNobody()
     {
         StartRun();
         Assert.IsTrue(grab.Allowed, "a VoiceWaits run allows taking the harness");
@@ -587,14 +587,14 @@ public class Slice3AcceptanceTests
         ClockTo(Cue("harness") + 0.3f);
         SetGrabHand(true, NearHarness(Reach + 0.01f), Quaternion.identity);
         Press(true, HandTrigger);
-        Assert.IsFalse(grab.Held, "W3: the palm 0.16 m from the harness: out of reach, no grab");
+        Assert.IsFalse(grab.Held, "W3: the palm 0.21 m from the harness: out of reach, no grab");
         Press(true, new HarnessGrab.GrabInput(false, true));
         Assert.IsFalse(grab.Held, "W3: nor with the index trigger");
         Release(true);
 
         SetGrabHand(true, NearHarness(Reach - 0.01f), Quaternion.identity);
         Press(true, HandTrigger);
-        Assert.IsTrue(grab.Held, "W3: the palm 0.14 m from the harness: the hand trigger takes it");
+        Assert.IsTrue(grab.Held, "W3: the palm 0.19 m from the harness: the hand trigger takes it");
         Assert.IsTrue(grab.HeldInRight, "in the right hand");
         Release(true);
         RunFor(0.6f);
@@ -1016,7 +1016,8 @@ public class Slice3AcceptanceSceneTests
 {
     const string SitePath = "Assets/Scenes/Site.unity";
     const float Dt = 1f / 72f;
-    const float UpperArm = 0.30f, Forearm = 0.192f, Stretch = 0.10f;
+    // Stretch 15 % since the headset verdict of 2026-12-16 (was 10 %).
+    const float UpperArm = 0.30f, Forearm = 0.192f, Stretch = 0.15f;
     const float Reach = UpperArm + Forearm;
     const float NeckHeight = 1.575f;
 
@@ -1223,26 +1224,44 @@ public class Slice3AcceptanceSceneTests
         Assert.LessOrEqual(Length(fore), Forearm * (1f + Stretch) + 1e-3f, "not stretched in reach");
     }
 
+    // Changed with the headset verdict of 2026-12-16 ("the sleeve end hangs open away from the glove"): at 115 % of the
+    // reach the sleeve now still meets the glove (the shoulder comes forward, the hem slides back along the cuff, the
+    // bones stretch up to 15 %); it ends short only beyond ArmRig.ReachLimit, here 5 cm past it.
     [TestCase(true)]
     [TestCase(false)]
-    public void W2_3_At115PercentOfReach_TheSleeveEndsShort_AndNoSegmentStretchesOver10Percent(bool right)
+    public void W2_3_At115PercentOfReach_TheSleeveMeetsTheGlove_BeyondTheReachLimitItEndsShort_NoSegmentOver15Percent(bool right)
     {
         HoldControllers();
         HandsInFront();
         StandStill(Standing, Quaternion.identity, 1f);
         float x = right ? 1f : -1f;
-        ReachTo(right, new Vector3(0.3f * x, -0.3f, 0.9f), 1.15f * Reach);
         Transform sleeveEnd = FindDeep(right ? hands.RightGlove : hands.LeftGlove, "SleeveEnd");
+        Transform upper = arms.UpperArm(right), fore = arms.Forearm(right);
+        ReachTo(right, new Vector3(0.3f * x, -0.3f, 0.9f), 1.15f * Reach);
         Vector3 shoulder = feet.ShoulderPoint(right);
         Assert.AreEqual(1.15f * Reach, Vector3.Distance(shoulder, sleeveEnd.position), 0.005f, "test: the SleeveEnd at 115 % of the reach");
-        Transform upper = arms.UpperArm(right), fore = arms.Forearm(right);
         Vector3 drawnEnd = fore.TransformPoint(Vector3.up);
-        Assert.Greater(Vector3.Distance(drawnEnd, sleeveEnd.position), 0.01f, "W2.3: at 115 % of reach the sleeve ends short of the glove");
+        Vector3 cuffAxis = (right ? hands.RightGlove : hands.LeftGlove).forward;   // the glove root's +z: to the fingers
+        Vector3 back = sleeveEnd.position - cuffAxis * feet.Settings.armCuffSlide;
+        float gap = DistanceToSegment(drawnEnd, back, sleeveEnd.position);
+        Assert.Less(gap, 0.005f, $"at 115 % the sleeve's end is {gap * 100f:0.0} cm off the glove's cuff");
+        Assert.LessOrEqual(Length(upper), UpperArm * (1f + Stretch) + 1e-3f, $"the upper arm is drawn {Length(upper):0.000} m long (at most 15 % more)");
+        Assert.LessOrEqual(Length(fore), Forearm * (1f + Stretch) + 1e-3f, $"the forearm is drawn {Length(fore):0.000} m long (at most 15 % more)");
+
+        float beyond = ArmRig.ReachLimit(feet.Settings) + 0.05f;
+        ReachTo(right, new Vector3(0.3f * x, -0.3f, 0.9f), beyond);
+        drawnEnd = fore.TransformPoint(Vector3.up);
+        Assert.Greater(Vector3.Distance(drawnEnd, sleeveEnd.position), 0.01f, "beyond the reach limit the sleeve ends short of the glove");
         Assert.Less(Vector3.Distance(shoulder, drawnEnd), Vector3.Distance(shoulder, sleeveEnd.position) - 0.01f, "short: between the shoulder and the glove");
-        Assert.LessOrEqual(Length(upper), UpperArm * (1f + Stretch) + 1e-3f, $"W2.3: the upper arm is drawn {Length(upper):0.000} m long (0.30 m, at most 10 % more)");
-        Assert.LessOrEqual(Length(fore), Forearm * (1f + Stretch) + 1e-3f, $"W2.3: the forearm is drawn {Length(fore):0.000} m long (0.192 m, at most 10 % more)");
-        Assert.LessOrEqual(Vector3.Distance(shoulder, arms.Elbow(right)), UpperArm * (1f + Stretch) + 1e-3f, "the solved upper arm too");
-        Assert.LessOrEqual(Vector3.Distance(arms.Elbow(right), arms.End(right)), Forearm * (1f + Stretch) + 1e-3f, "the solved forearm too");
+        Assert.LessOrEqual(Length(upper), UpperArm * (1f + Stretch) + 1e-3f, "beyond: the upper arm at most 15 % longer");
+        Assert.LessOrEqual(Length(fore), Forearm * (1f + Stretch) + 1e-3f, "beyond: the forearm at most 15 % longer");
+    }
+
+    static float DistanceToSegment(Vector3 p, Vector3 a, Vector3 b)
+    {
+        Vector3 ab = b - a;
+        float t = ab.sqrMagnitude > 1e-10f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+        return Vector3.Distance(p, a + ab * t);
     }
 
     [Test]
@@ -1323,6 +1342,9 @@ public class Slice3AcceptanceSceneTests
             if (Vector3.Distance(r.transform.position, BedroomOrigin) < 50f) continue;
             for (int sub = 0; sub < mesh.subMeshCount; sub++) site += (int)(mesh.GetIndexCount(sub) / 3);
         }
+        // The resting heap and the held harness are never shown at the same time (HarnessGrab swaps them): counted as
+        // one item, the larger of the two (harness v3, 2026-12-17).
+        site -= SiteSceneTests.HarnessPairSmaller();
         TestContext.WriteLine($"[Slice3Acceptance] site triangles={site} non-static mesh renderers={dynamicRenderers}");
         Debug.Log($"[Slice3Acceptance] site triangles={site} non-static mesh renderers={dynamicRenderers}");
         Assert.Less(site, 250000, "W2 test 5: the site under 250k triangles");
@@ -1348,12 +1370,15 @@ public class Slice3AcceptanceSettingsTests
         Assert.AreEqual(20f, s.hintArrowEdgeAngle, 1e-4f, $"{where}: W1.2 the 20 degree circle");
         Assert.AreEqual(0.30f, s.armUpper, 1e-4f, $"{where}: W2.3 upper arm 0.30 m");
         Assert.AreEqual(0.192f, s.armFore, 1e-4f, $"{where}: W2.3 forearm 0.192 m");
-        Assert.AreEqual(0.10f, s.armStretch, 1e-4f, $"{where}: W2.3 stretch up to 10 %");
+        // Headset verdict 2026-12-16: the sleeve must meet the glove out of reach too; the stretch went from 10 % to 15 %
+        // (with the shoulder's and the cuff's slide, ArmRig.ReachLimit).
+        Assert.AreEqual(0.15f, s.armStretch, 1e-4f, $"{where}: W2.3 stretch up to 15 % (headset verdict 2026-12-16)");
         Assert.AreEqual(0.2f, s.walkStepThreshold, 1e-4f, $"{where}: W2.4 about 0.2 m");
         Assert.AreEqual(35f, s.walkStepTurn, 1e-4f, $"{where}: W2.4 about 35 degrees");
         Assert.AreEqual(1.5f, s.harnessLookHold, 1e-4f, $"{where}: W3 held 1.5 s");
         Assert.AreEqual(30f, s.harnessLookAngle, 1e-4f, $"{where}: W3 looked at within 30 degrees");
-        Assert.AreEqual(0.15f, s.harnessReach, 1e-4f, $"{where}: W3 within 0.15 m");
+        Assert.AreEqual(0.2f, s.harnessReach, 1e-4f, $"{where}: W3 within 0.2 m (0.15 until harness v3)");
+        Assert.AreEqual(0.3f, s.harnessArriveHold, 1e-4f, $"{where}: harness v3, a grip held on the way takes after 0.3 s in reach");
         Assert.AreEqual(0.8f, s.harnessPinch, 1e-4f, $"{where}: W3 pinch over 0.8");
         Assert.AreEqual(0.4f, s.harnessReturnDistance, 1e-4f, $"{where}: W3 within 0.4 m of the pallet top");
         Assert.AreEqual(0.3f, s.harnessSettleTime, 1e-4f, $"{where}: W3 settles over 0.3 s");

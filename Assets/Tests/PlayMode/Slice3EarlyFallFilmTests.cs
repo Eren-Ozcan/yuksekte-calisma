@@ -415,13 +415,16 @@ public class Slice3EarlyFallFilmTests
         yield return Frames(1);
         Assert.IsTrue(grab.Held, "test: the harness is in the hand");
         rightFrame = PalmDownAt(eye.position + new Vector3(0.15f, -0.5f, 0.2f));
+        // Harness v3 round 2 (supervisor, 2026-12-17): the hint stays hidden while the harness is in the hand (the
+        // trainee is doing it); past the hint's 6 s it still has not shown.
         int guard = 0;
-        while (!hint.Shown)
+        while (timeline.HeldFor < 6.5f)
         {
-            if (guard++ > 2000) Assert.Fail("the hint never showed");
+            if (guard++ > 2000) Assert.Fail("the voice never waited 6.5 s");
             PutHead(-0.6f, 0f);
             yield return Frames(1);
         }
+        Assert.IsFalse(hint.Shown, "the harness in the hand: no hint over it");
         Assert.AreEqual(ActionState.Open, guided.Find("harness").State, "test: `harness` open, the voice waiting");
 
         // Off the side over the gap, harness in hand.
@@ -436,7 +439,7 @@ public class Slice3EarlyFallFilmTests
         Assert.IsFalse(grab.Allowed, "and cannot be taken any more");
         Assert.AreEqual(ActionState.Cancelled, guided.Find("harness").State, "the open action closes without completing");
         Assert.IsFalse(completed.Contains("harness"), "no Completed for it");
-        Assert.IsFalse(hint.Shown, "the hint goes in the same frame");
+        Assert.IsFalse(hint.Shown, "no hint after the fall either");
         Assert.IsNull(guided.HeldAction, "nothing is waited for");
 
         // The black: 2 s, then the line (1 s), then the jump to `black`, then `wake`.
