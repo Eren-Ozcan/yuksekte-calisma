@@ -2,7 +2,9 @@
 // faces of different renderers that lie in the same plane, or so close to it that the depth buffer cannot tell them
 // apart at their distance from the trainee (z-fighting), and for very thin objects that shimmer (aliasing).
 // Run: Unity -batchmode -quit -projectPath . -buildTarget Android -executeMethod FlickerAudit.Run -logFile Logs/FlickerAudit.log
-// Output: Logs/flicker_audit.md.
+// [-flickerNear 0.1] checks another near clip than the eye camera's (RigPlacement.EyeNearClip).
+// Output: Logs/flicker_audit.md and a copy named by the near clip (Logs/flicker_audit_near0.05.md); it also lists the
+// farthest geometry from the trainee's spots (for the far clip).
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,7 +17,7 @@ public static class FlickerAudit
 {
     // The trainee's eye on the plank, where most of the looking around happens.
     static readonly Vector3 Eye = new Vector3(0f, 1.65f, 1.5f);
-    const float Near = 0.1f;            // OVRCameraRig CenterEyeAnchor
+    static float Near = RigPlacement.EyeNearClip;
     const float DepthSteps = 16777216f; // 24-bit depth
     const float Cell = 2f;              // grid cell for overlap tests, metres
 
@@ -40,6 +42,11 @@ public static class FlickerAudit
 
     public static void Run()
     {
+        Near = RigPlacement.EyeNearClip;
+        var args = System.Environment.GetCommandLineArgs();
+        int at = System.Array.IndexOf(args, "-flickerNear");
+        if (at >= 0 && at + 1 < args.Length)
+            Near = float.Parse(args[at + 1], System.Globalization.CultureInfo.InvariantCulture);
         EditorSceneManager.OpenScene("Assets/Scenes/Site.unity");
         var renderers = Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None)
             .Where(r => r.GetComponent<MeshFilter>() != null && r.GetComponent<MeshFilter>().sharedMesh != null).ToList();
@@ -147,7 +154,32 @@ public static class FlickerAudit
         sb.AppendLine();
         foreach (var t in thin.OrderBy(t => t.distance))
             sb.AppendLine($"- {t.name}: {t.size * 1000f:0} mm, nearest {t.distance:0} m");
+        // The far clip: the farthest corner of any scene renderer's bounds from the trainee's spots (start, plank
+        // middle, plank end), the moving things and the rig left out as above.
+        sb.AppendLine();
+        sb.AppendLine("## Farthest geometry from the trainee (bounds corners, for the far clip)");
+        sb.AppendLine();
+        var spots = new[] { new Vector3(0f, 1.65f, -0.6f), Eye, new Vector3(0f, 1.65f, 6.6f) };
+        var farthest = new List<(string name, float distance)>();
+        foreach (var r in renderers)
+        {
+            if (r.GetComponentInParent<OVRCameraRig>() != null || r.GetComponentInParent<StreetTraffic>() != null
+                || r.GetComponentInParent<ScriptedMover>() != null || r.GetComponentInParent<SidewalkWalker>() != null
+                || r.GetComponentInParent<FeetStandIn>() != null || r.transform.root.name == "Bedroom") continue;
+            var b = r.bounds;
+            float most = 0f;
+            for (int c = 0; c < 8; c++)
+            {
+                var corner = new Vector3((c & 1) == 0 ? b.min.x : b.max.x, (c & 2) == 0 ? b.min.y : b.max.y, (c & 4) == 0 ? b.min.z : b.max.z);
+                foreach (var spot in spots) most = Mathf.Max(most, Vector3.Distance(corner, spot));
+            }
+            farthest.Add((RendererName(r), most));
+        }
+        foreach (var f in farthest.OrderByDescending(f => f.distance).Take(8)) sb.AppendLine($"- {f.name}: {f.distance:0} m");
+        sb.AppendLine($"- fog end {RenderSettings.fogEndDistance:0} m");
+        string named = $"Logs/flicker_audit_near{Near.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}.md";
         File.WriteAllText("Logs/flicker_audit.md", sb.ToString());
-        Debug.Log($"[FlickerAudit] {pairs.Count} pairs, {thin.Count} thin objects -> Logs/flicker_audit.md");
+        File.WriteAllText(named, sb.ToString());
+        Debug.Log($"[FlickerAudit] near {Near} m: {pairs.Count} pairs, {thin.Count} thin objects -> Logs/flicker_audit.md, {named}");
     }
 }

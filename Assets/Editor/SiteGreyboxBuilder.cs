@@ -110,7 +110,7 @@ public static class SiteGreyboxBuilder
             plank.GetComponent<MeshFilter>().sharedMesh = SiteLook.BoxMesh(
                 new Vector3(settings.plankWidth, settings.plankThickness, settings.plankLength), false, null,
                 Mathf.CeilToInt(settings.plankLength / 0.1f));
-        var harnessModel = BuildHarness(near);
+        var harnessModel = BuildHarness(near, out var heldHarness);
 
         // The street under the plank: one lane with a sidewalk on each side, joining the two side streets.
         var street = new GameObject("Street").transform;
@@ -163,6 +163,7 @@ public static class SiteGreyboxBuilder
         var camera = centerEye.GetComponent<Camera>();
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = RenderSettings.fogColor;
+        camera.nearClipPlane = RigPlacement.EyeNearClip;
         camera.farClipPlane = 450f;
         var ovrVignette = centerEye.gameObject.AddComponent<OVRVignette>();
         var fade = centerEye.gameObject.AddComponent<OVRScreenFade>();
@@ -261,7 +262,7 @@ public static class SiteGreyboxBuilder
         SetRef(director, "gloves", gloves);
         SetRef(director, "controllerGloves", controllerGloves);
         // The harness to take, look at and put back (slice 3, W3); null without the harness kit.
-        var harnessGrab = BuildHarnessGrab(harnessModel, systems, rig.transform, timeline, startSpot, plankMotion);
+        var harnessGrab = BuildHarnessGrab(harnessModel, heldHarness, systems, rig.transform, timeline, startSpot, plankMotion);
         if (harnessGrab != null) SetRef(director, "harness", harnessGrab);
         // The actions the voice waits for (docs/INTERACTION_PLAN.md, build contract slices 1, 2 and 3).
         var guided = BuildGuidedActions(rig.transform, centerEye, startSpot, surroundings, gap, palm, watch, controllerGloves, harnessGrab);
@@ -280,8 +281,9 @@ public static class SiteGreyboxBuilder
         var bootRight = LoadModelMesh("Assets/Models/Boots/Boot_Right.fbx");
         var legMesh = LoadModelMesh("Assets/Models/Boots/Leg.fbx");
         var hipsMesh = LoadModelMesh("Assets/Models/Boots/Hips.fbx");
-        // Torso_v4 (slice 3, W2.1): the jacket closed at the top (yoke and collar), shoulders for the sleeves.
-        var torsoMesh = LoadModelMesh("Assets/Models/Boots/Torso_v4.fbx");
+        // Torso_v5 (slice 4, gloves_v8.py): a body in a work jacket seen from above (chest and belly, collar, zip, pockets,
+        // hi-vis bands), same origin, stretch line and shoulders as Torso_v4.
+        var torsoMesh = LoadModelMesh("Assets/Models/Boots/Torso_v5.fbx");
         var upperArmMesh = LoadModelMesh("Assets/Models/Boots/UpperArm.fbx");
         var forearmMesh = LoadModelMesh("Assets/Models/Boots/Forearm.fbx");
         if (bootLeft != null && bootRight != null && legMesh != null && hipsMesh != null)
@@ -295,19 +297,18 @@ public static class SiteGreyboxBuilder
             MeshPart("LegLeft", feet, legMesh, Vector3.zero, cloth);
             MeshPart("LegRight", feet, legMesh, Vector3.zero, cloth);
             MeshPart("Hips", feet, hipsMesh, Vector3.zero, cloth, leather);
-            // Work jacket with a small belly above the belt (user feedback 2026-12-10: looking down showed only the
-            // top of the hips).
-            var jacket = Mat("Jacket", new Color(0.2f, 0.21f, 0.18f), 0.05f);
+            // The work jacket (torso and sleeves, v8 kit) is on the gloves' palette: one material slot "GlovesPalette"
+            // for the whole upper-body kit (the v7 lining cap in its own dark material read as a hollow tube).
+            var jacket = GlovesKit.Available ? GlovesKit.Material() : Mat("Jacket", new Color(0.2f, 0.21f, 0.18f), 0.05f);
             if (torsoMesh != null) MeshPart("Torso", feet, torsoMesh, Vector3.zero, jacket);
-            // Jacket sleeves (slice 3, W2.3; ArmRig stretches them from the shoulder to the glove's SleeveEnd): slot 0 the
-            // jacket, slot 1 the dark lining inside the hem. Saved hidden: they show only with their glove.
+            // Jacket sleeves (slice 3, W2.3; ArmRig stretches them from the shoulder to the glove's SleeveEnd); the hem's
+            // inside closes in jacket cloth. Saved hidden: they show only with their glove.
             if (upperArmMesh != null && forearmMesh != null)
             {
-                var lining = Mat("JacketInside", new Color(0.03f, 0.03f, 0.028f), 0.02f);
                 foreach (var (name, mesh) in new[] { ("UpperArmLeft", upperArmMesh), ("ForearmLeft", forearmMesh),
                                                      ("UpperArmRight", upperArmMesh), ("ForearmRight", forearmMesh) })
                 {
-                    var sleeve = MeshPart(name, feet, mesh, Vector3.zero, jacket, lining);
+                    var sleeve = MeshPart(name, feet, mesh, Vector3.zero, jacket);
                     sleeve.GetComponent<MeshRenderer>().lightProbeUsage = LightProbeUsage.BlendProbes;
                     sleeve.SetActive(false);
                 }
@@ -1019,19 +1020,39 @@ public static class SiteGreyboxBuilder
     /// is 0.37 m right of the start spot's line, clear of the walk to the plank (x = 0, 0.4 m wide), and the stack
     /// ends 0.12 m before the slab edge. The harness lies loose on top, its straps hanging over the face towards the
     /// trainee, about 0.8 m from the head: in reach without bending. Static stack; the harness moves (HarnessGrab, W3).
+    /// Harness v3 (2026-12-17): the heap (Harness_Resting, named "Harness") lies on the stack as before; the held,
+    /// skinned harness (Harness_Held, "HarnessHeld") waits beside it under `near`, its renderer off until it is taken.
     /// </summary>
-    static Transform BuildHarness(Transform near)
+    static Transform BuildHarness(Transform near, out Transform held)
     {
+        held = null;
         if (!HarnessKit.Available) { Debug.LogWarning("[SiteGreybox] Harness kit missing in " + HarnessKit.Folder); return null; }
         HarnessKit.Begin();
         var stack = HarnessKit.Instantiate("PalletStack", near);
         stack.transform.position = new Vector3(HarnessStackCentre.x, 0f, HarnessStackCentre.y);
         stack.transform.rotation = Quaternion.Euler(0f, -90f, 0f) * stack.transform.rotation;
         foreach (var r in stack.GetComponentsInChildren<MeshRenderer>(true)) ConfigureStatic(r.gameObject, r.name, near);
-        var harness = HarnessKit.Instantiate("Harness", stack.transform);
+        var harness = HarnessKit.Instantiate(HarnessKit.Resting, stack.transform);
         harness.name = "Harness";
         harness.transform.localPosition = HarnessKit.HarnessOnStack;
         foreach (var t in harness.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+
+        var heldModel = HarnessKit.InstantiateHeld(near);
+        heldModel.name = "HarnessHeld";
+        heldModel.transform.SetPositionAndRotation(harness.transform.position + Vector3.up * 0.9f, stack.transform.rotation);
+        foreach (var t in heldModel.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+        foreach (var skinned in heldModel.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            // The straps swing up to about 0.3 m off the bind pose: a box that size round it, so it is never culled.
+            var b = skinned.localBounds;
+            b.Expand(0.6f);
+            skinned.localBounds = b;
+            skinned.updateWhenOffscreen = false;
+            skinned.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            skinned.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.BlendProbes;
+            skinned.enabled = false;
+        }
+        held = heldModel.transform;
         return harness.transform;
     }
 
@@ -1040,7 +1061,7 @@ public static class SiteGreyboxBuilder
     /// hides. The pinch is read from the tracked hands; the hand frames come from the guided actions (BuildGuidedActions
     /// wires that); the slab top and the gap from the start spot; the plank top from the plank. Null without the kit.
     /// </summary>
-    static HarnessGrab BuildHarnessGrab(Transform harnessModel, GameObject systems, Transform rig, CueTimeline timeline,
+    static HarnessGrab BuildHarnessGrab(Transform harnessModel, Transform heldModel, GameObject systems, Transform rig, CueTimeline timeline,
         Transform startSpot, PlankMotion plankMotion)
     {
         if (harnessModel == null) return null;
@@ -1050,6 +1071,7 @@ public static class SiteGreyboxBuilder
         SetRef(grab, "settings", settings);
         SetRef(grab, "timeline", timeline);
         SetRef(grab, "harness", harnessModel);
+        SetRef(grab, "heldModel", heldModel);
         SetRef(grab, "rightHand", FindChild(rig, "OVRHandRight").GetComponent<OVRHand>());
         SetRef(grab, "leftHand", FindChild(rig, "OVRHandLeft").GetComponent<OVRHand>());
         SetRef(grab, "startSpot", startSpot);
@@ -2229,8 +2251,9 @@ public static class SiteGreyboxBuilder
                 for (int t = 0; t < teeth; t++)
                 {
                     var tooth = Box($"{name}_Tooth{t}", parent, new Vector3(x + step * (t + 0.5f), g + height + 0.2f + rise / 2f, z),
-                        // Every other tooth 6 cm shorter: their end faces shared one plane where neighbours overlap.
-                        new Vector3(step / Mathf.Cos(pitch * Mathf.Deg2Rad), 0.2f, depth - (t % 2) * 0.06f), roofGrey);
+                        // Every other tooth 12 cm shorter: their end faces shared one plane where neighbours overlap
+                        // (6 cm until the near clip went to 0.05 m, 2026-12-17).
+                        new Vector3(step / Mathf.Cos(pitch * Mathf.Deg2Rad), 0.2f, depth - (t % 2) * 0.12f), roofGrey);
                     tooth.transform.rotation = Quaternion.Euler(0f, 0f, pitch);
                 }
             }

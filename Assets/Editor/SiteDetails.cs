@@ -314,9 +314,9 @@ public static class SiteDetails
             {
                 if (!OnAsphalt(edge + outward * 0.5f)) continue;
                 var along = Vector3.Cross(Vector3.up, outward).normalized;
-                // 4 mm proud of the sidewalk's side face: flush, the two faces z-fought along every street (flicker
-                // audit 2026-12-10, Assets/Editor/FlickerAudit.cs).
-                var centre = edge - outward * 0.071f + Vector3.down * 0.115f;
+                // 8 mm proud of the sidewalk's side face: flush, the two faces z-fought along every street (flicker
+                // audit 2026-12-10, Assets/Editor/FlickerAudit.cs); 4 mm until the near clip went to 0.05 m (2026-12-17).
+                var centre = edge - outward * 0.067f + Vector3.down * 0.115f;
                 var size = new Vector3(Mathf.Abs(along.x) > 0.5f ? length : 0.15f, 0.25f, Mathf.Abs(along.z) > 0.5f ? length : 0.15f);
                 double paint = rng.NextDouble();
                 if (length > 9f && paint < 0.35)
@@ -326,7 +326,7 @@ public static class SiteDetails
                     float mid = length - 6f;
                     AddBox(parent, "Curbs", curb, centre, Scale(size, along, mid));
                     // The painted ends a little prouder again: curbs of two sidewalks meeting on one line overlap.
-                    var proud = outward * 0.003f + Vector3.up * 0.002f;
+                    var proud = outward * 0.006f + Vector3.up * 0.002f;
                     AddBox(parent, "Curbs", painted, centre + proud + along * (mid / 2f + 1.5f), Scale(size, along, 3f));
                     AddBox(parent, "Curbs", painted, centre + proud - along * (mid / 2f + 1.5f), Scale(size, along, 3f));
                 }
@@ -351,8 +351,9 @@ public static class SiteDetails
     static void RoadMarkings(Layout layout, Transform parent)
     {
         var paint = M("RoadPaint", new Color(0.82f, 0.82f, 0.8f), 0.3f);
-        // 4 cm over the street (was 2.7): 1.2 cm over the main road's asphalt z-fought beyond about 100 m (flicker audit).
-        float y = layout.Ground + 0.04f;
+        // 6.5 cm over the street (was 2.7, then 4): 1.2 cm over the main road's asphalt z-fought beyond about 100 m, and
+        // the eye camera's near clip went from 0.10 to 0.05 m on 2026-12-17, which halves the depth precision (flicker audit).
+        float y = layout.Ground + 0.065f;
         float half = layout.MainRoadWidth / 2f;
         float z0 = layout.MainRoadZ;
         var rng = new System.Random(5);
@@ -451,18 +452,19 @@ public static class SiteDetails
         var disc = Prism(12);
 
         // Manholes on the street under the plank (seen straight down from the slab edge) and along the side streets.
-        AddMesh(street, "StreetIron", iron, disc, Matrix4x4.TRS(new Vector3(-1.8f, g + 0.012f, layout.Gap / 2f + 0.4f), Quaternion.identity, new Vector3(0.7f, 0.02f, 0.7f)));
-        AddBox(street, "StreetIron", iron, new Vector3(3.2f, g + 0.025f, 1.5f + 0.35f), new Vector3(0.57f, 0.02f, 0.57f));
+        // Manhole covers 2.2 cm higher than before 2026-12-17 (near clip 0.05 m, flicker audit).
+        AddMesh(street, "StreetIron", iron, disc, Matrix4x4.TRS(new Vector3(-1.8f, g + 0.034f, layout.Gap / 2f + 0.4f), Quaternion.identity, new Vector3(0.7f, 0.02f, 0.7f)));
+        AddBox(street, "StreetIron", iron, new Vector3(3.2f, g + 0.047f, 1.5f + 0.35f), new Vector3(0.57f, 0.02f, 0.57f));
         foreach (float sx in layout.SideStreets)
         {
             for (float z = layout.NeighbourhoodBackZ + 12f; z < layout.NeighbourhoodFrontZ; z += 26f)
             {
-                AddMesh(parent, "StreetIron", iron, disc, Matrix4x4.TRS(new Vector3(sx + 0.4f, g + 0.012f, z), Quaternion.identity, new Vector3(0.7f, 0.02f, 0.7f)));
-                AddBox(parent, "StreetIron", iron, new Vector3(sx - 3.2f, g + 0.025f, z + 9f), new Vector3(0.57f, 0.02f, 0.57f));
+                AddMesh(parent, "StreetIron", iron, disc, Matrix4x4.TRS(new Vector3(sx + 0.4f, g + 0.034f, z), Quaternion.identity, new Vector3(0.7f, 0.02f, 0.7f)));
+                AddBox(parent, "StreetIron", iron, new Vector3(sx - 3.2f, g + 0.047f, z + 9f), new Vector3(0.57f, 0.02f, 0.57f));
             }
         }
         for (float x = -190f; x < 190f; x += 33f)
-            AddMesh(parent, "StreetIron", iron, disc, Matrix4x4.TRS(new Vector3(x, g + 0.031f, layout.MainRoadZ + 2.3f), Quaternion.identity, new Vector3(0.7f, 0.02f, 0.7f)));
+            AddMesh(parent, "StreetIron", iron, disc, Matrix4x4.TRS(new Vector3(x, g + 0.053f, layout.MainRoadZ + 2.3f), Quaternion.identity, new Vector3(0.7f, 0.02f, 0.7f)));
 
         // Utility poles with wires along the outer sidewalk of each nearby side street.
         // The side streets are one way, alternating from west to east (StreetTraffic.SideStreetIsSouthbound):
@@ -892,7 +894,7 @@ public static class SiteDetails
                 float faceW = Mathf.Min(w - 0.4f, 12f * (boardH - 0.03f));
                 float faceH = faceW / 12f;
                 AddMesh(parent, "ShopSigns", SiteLook.SignFaceMat(signEntry), Quad(faceW, faceH),
-                    Matrix4x4.TRS(boardCentre + normal * 0.015f, Quaternion.LookRotation(-normal), Vector3.one));
+                    Matrix4x4.TRS(boardCentre + normal * 0.035f, Quaternion.LookRotation(-normal), Vector3.one));   // 3.5 cm proud (was 1.5; near clip 0.05)
                 if (!string.IsNullOrEmpty(signEntry.accent))
                 {
                     ColorUtility.TryParseHtmlString("#" + signEntry.accent, out var accent);
@@ -907,7 +909,7 @@ public static class SiteDetails
                 var back = M("SignBack", new Color(0.2f, 0.2f, 0.22f));
                 AddBox(parent, "Shops", back, boardCentre - normal * 0.05f, S(w - 0.3f, boardH, 0.1f));
                 AddMesh(parent, "ShopSigns", sign, Quad(w - 0.3f, boardH),
-                    Matrix4x4.TRS(boardCentre + normal * 0.015f, Quaternion.LookRotation(-normal), Vector3.one));
+                    Matrix4x4.TRS(boardCentre + normal * 0.035f, Quaternion.LookRotation(-normal), Vector3.one));   // 3.5 cm proud (was 1.5; near clip 0.05)
             }
         }
     }

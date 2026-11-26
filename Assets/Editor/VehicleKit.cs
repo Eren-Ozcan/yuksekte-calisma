@@ -226,9 +226,56 @@ public static class HarnessKit
     static readonly PaletteModels models = new PaletteModels(Folder, AtlasPath, "Assets/Materials/Site/HarnessAtlas.mat", "HarnessAtlas", 0.2f,
         atlas: true, lightmapped: true, repeatV: true);
 
-    public static bool Available => File.Exists(AtlasPath) && File.Exists(Folder + "/Harness.fbx") && File.Exists(Folder + "/PalletStack.fbx");
+    /// <summary>Harness v3 (Tools/Blender/harness.py --tag v3): the heap on the pallets and the held, skinned harness.</summary>
+    public const string Resting = "Harness_Resting", Held = "Harness_Held";
+
+    public static bool Available => File.Exists(AtlasPath) && File.Exists(Folder + "/" + Resting + ".fbx")
+        && File.Exists(Folder + "/" + Held + ".fbx") && File.Exists(Folder + "/PalletStack.fbx");
     public static void Begin() => models.Begin();
-    public static GameObject Instantiate(string name, Transform parent) => models.Instantiate(name, parent);
+    public static GameObject Instantiate(string name, Transform parent)
+    {
+        // Bake Axis Conversion off for the heap too: its GripPoint must match the held model's frame (see InstantiateHeld).
+        if (AssetImporter.GetAtPath(Folder + "/" + name + ".fbx") is ModelImporter importer && importer.bakeAxisConversion)
+        {
+            importer.bakeAxisConversion = false;
+            importer.SaveAndReimport();
+        }
+        return models.Instantiate(name, parent);
+    }
+
+    /// <summary>
+    /// The held harness: a skinned mesh (Harness_Held: GripPoint at the dorsal D-ring, 14 strap bones under Root). Its
+    /// importer is a Generic rig without an avatar (Animation Type None would drop the skin and leave a plain mesh), no
+    /// animation, scale 1, Bake Axis Conversion off (on, it turned the model 180 degrees about y and mirrored the bone
+    /// names' sides; off, the axes match the art report: back faces -z, ShoulderL at +x). Then the palette's settings.
+    /// </summary>
+    public static GameObject InstantiateHeld(Transform parent)
+    {
+        string path = Folder + "/" + Held + ".fbx";
+        var importer = (ModelImporter)AssetImporter.GetAtPath(path);
+        if (importer == null) throw new System.InvalidOperationException("Not a model: " + path);
+        bool changed = importer.animationType != ModelImporterAnimationType.Generic || importer.avatarSetup != ModelImporterAvatarSetup.NoAvatar
+            || importer.importAnimation || importer.bakeAxisConversion || importer.materialImportMode != ModelImporterMaterialImportMode.None
+            || importer.importCameras || importer.importLights || !importer.generateSecondaryUV || !importer.isReadable
+            || importer.importNormals != ModelImporterNormals.Import || !Mathf.Approximately(importer.globalScale, 1f);
+        if (changed)
+        {
+            importer.animationType = ModelImporterAnimationType.Generic;
+            importer.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
+            importer.importAnimation = false;
+            importer.bakeAxisConversion = false;
+            importer.globalScale = 1f;
+            importer.materialImportMode = ModelImporterMaterialImportMode.None;
+            importer.importCameras = false;
+            importer.importLights = false;
+            importer.importNormals = ModelImporterNormals.Import;
+            importer.isReadable = true;
+            // Same as the kit's other models (PaletteModels.ConfigureModel would otherwise reset the rig to None).
+            importer.generateSecondaryUV = true;
+            importer.SaveAndReimport();
+        }
+        return models.Instantiate(Held, parent);
+    }
 }
 
 /// <summary>
