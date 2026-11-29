@@ -205,7 +205,7 @@ public class ControllerHands : MonoBehaviour
         if (!TryGetFrame(false, out HandFrame frame)) return false;
         // On the cuff's skin (it turns onto the forearm about the wrist, SetCuff; GloveCuff.OnCuff).
         Quaternion glove = GloveRotation(frame);
-        Pose on = GloveCuff.OnCuff(WatchMountPosition, Quaternion.Euler(WatchMountEuler), cuffTurn[0]);
+        Pose on = GloveCuff.OnCuff(GloveCuff.Thicken(WatchMountPosition), Quaternion.Euler(WatchMountEuler), cuffTurn[0]);
         pose = new Pose(frame.Wrist + glove * on.position, glove * on.rotation);
         return true;
     }

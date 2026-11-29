@@ -22,6 +22,14 @@ public class GloveCuff : MonoBehaviour
     /// spread over the whole visible cuff as a curve (a 3 cm blend still read as a break at 20 degrees, 2026-12-20).
     /// </summary>
     public const float CuffFrom = -0.07f;
+    /// <summary>
+    /// How much fatter the knit cuff is drawn than the glove model (user feedback 2026-12-20: "the wrists could be
+    /// thicker"): the model's cuff (6.2 x 4.3 cm at the watch) read thin inside the 10 cm sleeve. Applied round the glove's
+    /// axis, ramped in behind the wrist (<see cref="ThickFrom"/>) so the hand keeps its shape; the watch grows with it.
+    /// </summary>
+    public const float CuffThick = 1.2f;
+    /// <summary>Glove z back to which the cuff ramps up to <see cref="CuffThick"/> (from 1 at the wrist, z 0).</summary>
+    public const float ThickFrom = -0.02f;
 
     Transform cuff;
     Transform watchMount;
@@ -32,6 +40,16 @@ public class GloveCuff : MonoBehaviour
 
     /// <summary>How much of the cuff's turn a point of the glove at this z (glove space) takes, 0-1, as the skin does.</summary>
     public static float CuffWeight(float z) => 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(CuffFrom, HandFrom, z));
+
+    /// <summary>The cuff's widening at this glove z: 1 on the hand, <see cref="CuffThick"/> from ThickFrom back.</summary>
+    public static float Thickness(float z) => Mathf.Lerp(1f, CuffThick, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, ThickFrom, z)));
+
+    /// <summary>A point of the glove model (glove space, rest) where the thickened cuff puts it: out from the glove's axis.</summary>
+    public static Vector3 Thicken(Vector3 p)
+    {
+        float k = Thickness(p.z);
+        return new Vector3(p.x * k, p.y * k, p.z);
+    }
 
     /// <summary>
     /// A pose on the glove's surface (glove space, rest) moved as the skin moves it for this cuff turn: the position
@@ -68,15 +86,19 @@ public class GloveCuff : MonoBehaviour
             var mesh = Instantiate(filter.sharedMesh);
             mesh.name = filter.sharedMesh.name + " (cuff skinned)";
             Matrix4x4 toGlove = transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            Matrix4x4 fromGlove = toGlove.inverse;
             Vector3[] vertices = mesh.vertices;
             var weights = new BoneWeight[vertices.Length];
             for (int v = 0; v < vertices.Length; v++)
             {
-                float z = toGlove.MultiplyPoint3x4(vertices[v]).z;
+                Vector3 onGlove = toGlove.MultiplyPoint3x4(vertices[v]);
+                float z = onGlove.z;
+                vertices[v] = fromGlove.MultiplyPoint3x4(Thicken(onGlove));
                 // Eased at both ends: the curve starts gently at the wrist and runs straight into the sleeve.
                 float hand = 1f - CuffWeight(z);
                 weights[v] = new BoneWeight { boneIndex0 = 0, weight0 = hand, boneIndex1 = 1, weight1 = 1f - hand };
             }
+            mesh.vertices = vertices;
             mesh.boneWeights = weights;
             mesh.bindposes = new[]
             {
@@ -118,7 +140,7 @@ public class GloveCuff : MonoBehaviour
             {
                 t.SetParent(transform, true);
                 watchMount = t;
-                watchRest = new Pose(t.localPosition, t.localRotation);
+                watchRest = new Pose(Thicken(t.localPosition), t.localRotation);
             }
         }
         return cuff;

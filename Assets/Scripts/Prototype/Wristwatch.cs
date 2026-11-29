@@ -108,9 +108,13 @@ public class Wristwatch : MonoBehaviour
         HandFrame frame;
         if (HandOverride != null) (tracked, frame) = HandOverride();
         else tracked = HandFrame.TryRead(leftHand, leftSkeleton, false, out frame);
+        // The glove's cuff is drawn fatter than its model (GloveCuff.CuffThick): the watch grows with it, out from the
+        // wrist's axis, so its strap still sits on the cuff.
+        float thick = GloveCuff.Thickness(-backFromWrist);
+        transform.localScale = Vector3.one * thick;
         if (tracked)
         {
-            var pose = PoseOnWrist(frame, backFromWrist, aboveWrist);
+            var pose = PoseOnWrist(frame, backFromWrist, aboveWrist * thick);
             transform.SetPositionAndRotation(pose.position, pose.rotation);
             return true;
         }
