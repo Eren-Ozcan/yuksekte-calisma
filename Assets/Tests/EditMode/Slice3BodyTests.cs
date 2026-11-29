@@ -300,8 +300,8 @@ public class Slice3BodyTests
             var sleeveEnd = FindDeep(right ? hands.RightGlove : hands.LeftGlove, "SleeveEnd");
             float miss = Vector3.Distance(SegmentEnd(fore), sleeveEnd.position);
             Assert.Less(miss, 0.01f, $"W2 test 3 (decision A): the {side} forearm ends {miss * 100f:0.0} cm from the glove's SleeveEnd");
-            // Since the headset verdict of 2026-12-16 the shoulder end gives way by a few millimetres when no elbow keeps the
-            // wrist inside its limits (ArmRig.SolveHand); it was exact (1e-4) before.
+            // The shoulder end moves only for a hand past the reach (ArmRig.SolveHand; it also gave way for the wrist's limits
+            // from 2026-12-16 to 2026-12-19).
             Assert.Less(Vector3.Distance(upper.position, feet.ShoulderPoint(right)), 0.01f, $"{side}: the upper arm starts at the shoulder");
             Assert.Less(Vector3.Distance(SegmentEnd(upper), fore.position), 1e-3f, $"{side}: the two sleeves meet at the elbow");
             Assert.AreEqual(Upper, upper.localScale.y, 1e-3f, $"{side}: in reach the upper arm is not stretched");
@@ -362,6 +362,11 @@ public class Slice3BodyTests
     }
 
     // ---- Headset verdict 2026-12-16: the arm follows the hand (wrist within its limits) ----
+    // Since 2026-12-19 ("the arms fold strangely") the elbow comes from where the hand is (ArmRig.SwivelAngle) and turns
+    // only to bring a wrist past its limits back, at most 90 degrees from there: the limits are a soft goal. A hand turned
+    // far in (the watch glance) keeps up to SoftWristOver past the side limit rather than swinging the elbow up and out.
+    const float SoftWristOver = 12f;
+
 
     [TestCase("held low", 0.20f, -0.50f, 0.32f, 25f, -10f, 20f)]
     [TestCase("palm down", 0.20f, -0.45f, 0.35f, 15f, -5f, 90f)]
@@ -395,12 +400,152 @@ public class Slice3BodyTests
             string which = $"{pose}, {(right ? "right" : "left")}";
             Vector2 wrist = arms.Wrist(right);
             Assert.LessOrEqual(Mathf.Abs(wrist.x), settings.armWristFlex + 2f, $"{which}: wrist flexion {wrist.x:0} degrees");
-            Assert.LessOrEqual(Mathf.Abs(wrist.y), settings.armWristSide + 2f, $"{which}: wrist side bend {wrist.y:0} degrees");
+            Assert.LessOrEqual(Mathf.Abs(wrist.y), settings.armWristSide + SoftWristOver, $"{which}: wrist side bend {wrist.y:0} degrees");
             float gap = CuffGap(hands, right, arms.End(right));
             Assert.Less(gap, 0.002f, $"{which}: the sleeve meets the glove ({gap * 100f:0.0} cm off)");
             Assert.LessOrEqual(Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)), settings.armShoulderReach + 1e-3f,
                 $"{which}: the shoulder gives way at most armShoulderReach");
         }
+    }
+
+    // ---- User feedback 2026-12-20: hands raised at the face, "the wrists look broken", "the sleeve comes out of place" ----
+
+    /// <summary>The kink at the sleeve's hem: the forearm sleeve's axis against the glove cuff's axis (turned by SetCuff), degrees.</summary>
+    static float HemKink(ControllerHands hands, ArmRig arms, bool right)
+    {
+        Assert.IsTrue(hands.TryGetWrist(right, out _, out Quaternion glove), "test: the glove shows");
+        var fore = arms.Forearm(right);
+        return Vector3.Angle(SegmentEnd(fore) - fore.position, glove * hands.CuffTurn(right) * Vector3.forward);
+    }
+
+    static void HoldBoth(ControllerHands hands, Transform leftAnchor, Transform rightAnchor, Vector3 level, Vector3 at, Vector3 euler)
+    {
+        foreach (bool right in new[] { false, true })
+        {
+            float side = right ? 1f : -1f;
+            Quaternion rotation = Quaternion.Euler(euler.x, euler.y * side, euler.z * side);
+            Vector3 offset = new Vector3(hands.WristOffset.x * side, hands.WristOffset.y, hands.WristOffset.z);
+            (right ? rightAnchor : leftAnchor).SetPositionAndRotation(level + new Vector3(at.x * side, at.y, at.z) - rotation * offset, rotation);
+        }
+    }
+
+    // Both hands raised 0.22-0.40 m in front of the eyes, fingers up (BodyProbe face strip). Before 2026-12-20 the elbow
+    // stayed out at the side level with the hand (VRArmIK drops it only for a hand nearer the shoulder than 0.6 of the
+    // arm; here the shoulder is 0.13 m behind the eyes), and the eye saw the forearm come in flat under an upright hand.
+    // Now the elbow drops under the hand (ArmRig.FaceDrop) and the shoulder comes forward (ArmRig.FaceProtraction): the
+    // forearm rises steeply, the wrist bends less, and the sleeve's hem stays in line with the glove's cuff. Two heads:
+    // level, and 35 degrees down with the eyes where they were (as in the film and BodyProbe: the neck moves back and up,
+    // so the shoulders sit 7 cm higher against the eyes and the hands are relatively higher).
+    [TestCase("palms in", 0.10f, -0.08f, 0.28f, -80f, -10f, 0f, 27f, 55f)]
+    [TestCase("palms out", 0.14f, -0.06f, 0.30f, -80f, 0f, 90f, 27f, 55f)]
+    [TestCase("palms to the face", 0.10f, -0.10f, 0.28f, -80f, 0f, -90f, 27f, 55f)]
+    [TestCase("the film's face pose", 0.10f, -0.08f, 0.28f, -60f, -30f, 0f, 27f, 55f)]
+    [TestCase("close", 0.09f, -0.10f, 0.22f, -85f, -10f, 0f, 27f, 55f)]
+    [TestCase("farther", 0.12f, -0.05f, 0.40f, -75f, -10f, 0f, 42f, 33f)]
+    public void Arms_HandsRaisedAtTheFace_TheElbowsDropUnderThem_TheWristNearlyStraight_TheHemInLineWithTheCuff(string pose,
+        float x, float y, float z, float pitch, float yaw, float roll, float maxBend, float minRise)
+    {
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var arms = feet.GetComponent<ArmRig>();
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+        foreach (bool headDown in new[] { false, true })
+        {
+            if (headDown) head.SetPositionAndRotation(level, Quaternion.Euler(35f, 0f, 0f));
+            else PoseHead(head, neck, Quaternion.identity);
+            HoldBoth(hands, leftAnchor, rightAnchor, level, new Vector3(x, y, z), new Vector3(pitch, yaw, roll));
+            for (int i = 0; i < 60; i++) feet.Follow(Dt);
+            foreach (bool right in new[] { false, true })
+            {
+                string which = $"{pose}, {(headDown ? "head 35 down" : "head level")}, {(right ? "right" : "left")}";
+                Assert.IsTrue(hands.TryGetWrist(right, out Vector3 wrist, out _));
+                Vector3 forearm = wrist - arms.Elbow(right);
+                float rise = Mathf.Asin(Mathf.Clamp(forearm.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+                float outward = (arms.Elbow(right).x - wrist.x) * (right ? 1f : -1f);
+                float bend = arms.Wrist(right).magnitude;
+                float kink = HemKink(hands, arms, right);
+                Debug.Log($"[Slice3Body] face: {which}: forearm rises {rise:0} degrees, elbow {outward * 100f:0.0} cm outside the wrist, " +
+                          $"wrist bend {bend:0} degrees (flex {arms.Wrist(right).x:0}, side {arms.Wrist(right).y:0}), hem kink {kink:0.0} degrees, " +
+                          $"face weight {ArmRig.FaceWeight(FaceLocal(feet, right, wrist)):0.00}, shoulder moved {Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)) * 100f:0.0} cm");
+                Assert.Greater(rise, minRise, $"{which}: the forearm rises {rise:0} degrees (the elbow under the hand)");
+                Assert.Less(outward, FaceElbowOut, $"{which}: the elbow {outward * 100f:0.0} cm outside the wrist");
+                Assert.Less(bend, maxBend, $"{which}: the wrist bends {bend:0} degrees");
+                Assert.Less(kink, 1f, $"{which}: the sleeve's hem meets the cuff at {kink:0.0} degrees");
+                Assert.Less(CuffGap(hands, right, arms.End(right)), 0.002f, $"{which}: the hem sits on the cuff");
+                Assert.LessOrEqual(Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)), settings.armShoulderReach + 1e-3f,
+                    $"{which}: the shoulder moves at most armShoulderReach");
+            }
+        }
+    }
+
+    // Calibrated 2026-12-20 on the poses above (the log lines). Without ArmRig.FaceDrop and FaceProtraction (checked with
+    // them set to 0, head level) the forearms rose 47-59 degrees, the elbows sat 10-12.6 cm outside the wrists and the
+    // wrists bent 29-32 degrees.
+    // "farther" (0.40 m ahead) is near the arm's reach, where the elbow has little room: it keeps a looser bound
+    // (head 35 down: the forearm rises 37 degrees, the wrist bends 38; BodyProbe side bend 47-48 before 2026-12-20).
+    const float FaceElbowOut = 0.09f;
+
+    /// <summary>The wrist in the shoulder's frame as ArmRig.SolveHand reads it (x outward, y up, z forward, in arm lengths).</summary>
+    static Vector3 FaceLocal(FeetStandIn feet, bool right, Vector3 wrist)
+    {
+        Vector3 off = wrist - feet.ShoulderPoint(right);
+        var b = feet.transform;
+        return new Vector3((right ? 1f : -1f) * Vector3.Dot(off, b.right), Vector3.Dot(off, b.up), Vector3.Dot(off, b.forward)) /
+               (Upper + Fore + SleeveEndBack);
+    }
+
+    [Test]
+    public void ArmRig_FaceWeight_IsOneAtTheFace_NoneForTheGripHangingOverheadOrBehind()
+    {
+        // Shoulder frame, arm lengths: (x outward, y up, z forward).
+        Assert.AreEqual(1f, ArmRig.FaceWeight(new Vector3(-0.15f, 0.12f, 0.70f)), 0.02f, "a hand raised in front of the face");
+        Assert.AreEqual(0f, ArmRig.FaceWeight(new Vector3(0.02f, -0.68f, 0.70f)), 1e-4f, "the controller grip, low ahead");
+        Assert.AreEqual(0f, ArmRig.FaceWeight(new Vector3(0.05f, -1.0f, 0.05f)), 1e-4f, "hanging");
+        Assert.AreEqual(0f, ArmRig.FaceWeight(new Vector3(-0.15f, 0.98f, 0.49f)), 1e-4f, "overhead");
+        Assert.AreEqual(0f, ArmRig.FaceWeight(new Vector3(0.2f, 0.1f, -0.2f)), 1e-4f, "beside or behind the shoulder");
+        Assert.AreEqual(0f, ArmRig.FaceWeight(new Vector3(0.1f, 0.1f, 1.15f)), 1e-4f, "reaching far ahead");
+    }
+
+    const int QuickFrames = 4;
+
+    // The elbow held back by its rate limit (ArmRig.ElbowStep) must not leave the sleeve at an angle to the cuff: before
+    // 2026-12-20 the forearm ran from the held elbow to the hem solved for the elbow it was catching up with.
+    [Test]
+    public void Arms_AHandFlippedQuickly_WhileTheElbowCatchesUp_TheHemStaysInLineWithTheCuff()
+    {
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var arms = feet.GetComponent<ArmRig>();
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        PoseHead(head, neck, Quaternion.Euler(35f, 0f, 0f));
+        Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+        var keys = new[] { (new Vector3(0.20f, -0.50f, 0.30f), new Vector3(15f, -5f, 90f)), (new Vector3(0.20f, -0.50f, 0.30f), new Vector3(15f, -5f, -80f)),
+                           (new Vector3(0.15f, -0.40f, 0.35f), new Vector3(10f, -70f, 10f)), (new Vector3(0.10f, -0.08f, 0.28f), new Vector3(-60f, -30f, 0f)),
+                           (new Vector3(0.20f, -0.50f, 0.30f), new Vector3(25f, -10f, 20f)) };
+        HoldBoth(hands, leftAnchor, rightAnchor, level, keys[0].Item1, keys[0].Item2);
+        for (int i = 0; i < 40; i++) feet.Follow(Dt);
+        float worstKink = 0f, worstStep = 0f;
+        string where = "";
+        Vector3 last = arms.Elbow(true);
+        for (int k = 0; k < keys.Length - 1; k++)
+            for (int i = 1; i <= QuickFrames; i++)   // each move in 4 frames (0.06 s): faster than the elbow may follow
+            {
+                float u = i / (float)QuickFrames;
+                Vector3 at = Vector3.Lerp(keys[k].Item1, keys[k + 1].Item1, u);
+                Quaternion turn = Quaternion.Slerp(Quaternion.Euler(keys[k].Item2), Quaternion.Euler(keys[k + 1].Item2), u);
+                HoldBoth(hands, leftAnchor, rightAnchor, level, at, turn.eulerAngles);
+                feet.Follow(Dt);
+                worstStep = Mathf.Max(worstStep, Vector3.Distance(arms.Elbow(true), last));
+                last = arms.Elbow(true);
+                foreach (bool right in new[] { false, true })
+                {
+                    float kink = HemKink(hands, arms, right);
+                    if (kink > worstKink) { worstKink = kink; where = $"move {k} frame {i} {(right ? "right" : "left")}"; }
+                }
+            }
+        Debug.Log($"[Slice3Body] quick flips: hem kink at most {worstKink:0.00} degrees ({where}), elbow step at most {worstStep * 100f:0.0} cm");
+        Assert.Less(worstKink, 1f, $"the sleeve's hem meets the cuff in line ({worstKink:0.0} degrees at {where})");
     }
 
     // Harness frames 2026-12-17: with the hand up and to the left a thin dark blade crossed the view; it was the upper arm
@@ -521,7 +666,7 @@ public class Slice3BodyTests
         var path = new[] { (new Vector3(0.20f, -0.50f, 0.32f), new Vector3(25f, -10f, 20f)), (new Vector3(-0.15f, 0.05f, 0.25f), new Vector3(0f, -60f, 0f)),
                            (new Vector3(-0.20f, 0.35f, 0.45f), new Vector3(-30f, -20f, 0f)), (new Vector3(0.10f, 0.45f, 0.15f), new Vector3(-80f, 0f, 0f)),
                            (new Vector3(0.65f, -0.10f, 0.05f), new Vector3(0f, 80f, 0f)) };
-        float worstElbow = 0f, worstEnd = 0f, nearest = float.MaxValue, worstFore = 0f, worstHand = 0f;
+        float worstElbow = 0f, worstEnd = 0f, nearest = float.MaxValue, nearestFore = float.MaxValue, worstFore = 0f, worstHand = 0f;
         Vector3 lastTarget = Vector3.zero;
         var legGap = new float[path.Length - 1];
         string where = "";
@@ -549,11 +694,14 @@ public class Slice3BodyTests
                 lastElbow = elbow;
                 lastEnd = end;
                 foreach (float side in new[] { -ArmRig.EyeHalfSpacing, ArmRig.EyeHalfSpacing })
+                {
                     nearest = Mathf.Min(nearest, ArmRig.SegmentDistance(head.position + head.right * side, arms.Root(true), elbow));
+                    nearestFore = Mathf.Min(nearestFore, ArmRig.SegmentDistance(head.position + head.right * side, elbow, Vector3.Lerp(elbow, end, 0.6f)));
+                }
             }
         Debug.Log($"[Slice3Body] up across the face: elbow moves at most {worstElbow * 100f:0.00} cm a frame ({where}), sleeve end " +
                   $"{worstEnd * 100f:0.00} cm, hand {worstHand * 100f:0.00} cm, forearm at most {worstFore:0.00} of its length, " +
-                  $"upper arm axis at least {nearest:0.000} m from either eye; sleeve end to glove at most per leg " +
+                  $"upper arm axis at least {nearest:0.000} m from either eye, the forearm's clear part {nearestFore:0.000} m; sleeve end to glove at most per leg " +
                   string.Join(", ", legGap.Select(g => g.ToString("0.000"))));
         // The elbow moves at most 2 cm (or 1.5 times the hand's move) a frame on its own (ArmRig.ElbowStep), plus what the
         // shoulder end moves (it also moves off the eyes, ArmRig.EyeShift); before 2026-12-17 it jumped up to 8.7 cm here.
@@ -646,12 +794,14 @@ public class Slice3BodyTests
         feet.Follow(Dt);
         Assert.IsTrue(AnyArmDrawn(), "back in the black");
 
-        // A tracked right hand wins over the controller: the arm reaches 0.078 m back along its forearm from its wrist.
+        // A tracked right hand wins over the controller: the arm reaches 0.078 m back from its wrist along the forearm
+        // (since 2026-12-19 the arm aims at the wrist and the cuff follows the forearm).
         var wrist = new Vector3(0.18f, 1.15f, -0.3f);
         var tracked = HandFrame.From(wrist, wrist + new Vector3(-0.02f, 0.01f, 0.09f), wrist + new Vector3(0.03f, -0.01f, 0.08f), true);
         hands.TrackedOverride = right => (right, right ? tracked : default);
         feet.Follow(Dt);
-        Vector3 expected = tracked.Wrist - tracked.Forward * SleeveEndBack;
+        Assert.IsTrue(hands.TryGetSleeveEnd(true, out Vector3 expected), "test: the tracked hand's SleeveEnd");
+        Assert.AreEqual(SleeveEndBack, Vector3.Distance(expected, tracked.Wrist), 1e-4f, "SleeveEnd is SleeveEndBack behind the wrist");
         Assert.Less(Vector3.Distance(SegmentEnd(arms.Forearm(true)), expected), 0.01f, "the arm reaches the tracked wrist's SleeveEnd");
     }
 

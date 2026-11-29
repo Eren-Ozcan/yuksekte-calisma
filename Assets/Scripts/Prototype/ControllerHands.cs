@@ -67,6 +67,35 @@ public class ControllerHands : MonoBehaviour
     public static readonly Vector3 WatchMountPosition = new Vector3(0f, 0.022f, -0.035f);
     public static readonly Vector3 WatchMountEuler = new Vector3(0f, -90f, 0f);
 
+    // The cuff's turn about the wrist in the glove's space, per side (left, right): set by the arm (SetCuff).
+    readonly Quaternion[] cuffTurn = { Quaternion.identity, Quaternion.identity };
+
+    /// <summary>The most the cuff turns off the hand's line, degrees (past it the knit would fold over itself).</summary>
+    public const float CuffMostTurn = 80f;
+
+    /// <summary>
+    /// Turns this side's glove cuff about the wrist onto the forearm (world direction, elbow to hand; user feedback
+    /// 2026-12-19: "the wrists look broken"), at most CuffMostTurn off the hand's line. Called by the arm each frame it
+    /// shows; the cuff's empties, SleeveEnd and WatchMount, turn with it (<see cref="GloveCuff"/>).
+    /// </summary>
+    public void SetCuff(bool right, Vector3 forearm, Quaternion gloveRotation)
+    {
+        int i = right ? 1 : 0;
+        Vector3 local = Quaternion.Inverse(gloveRotation) * forearm;
+        Quaternion turn = local.sqrMagnitude > 1e-10f ? Quaternion.FromToRotation(Vector3.forward, local) : Quaternion.identity;
+        float angle = Quaternion.Angle(Quaternion.identity, turn);
+        if (angle > CuffMostTurn) turn = Quaternion.Slerp(Quaternion.identity, turn, CuffMostTurn / angle);
+        cuffTurn[i] = turn;
+        Transform g = right ? rightGlove : leftGlove;
+        if (g == null) return;
+        var skin = g.GetComponent<GloveCuff>();
+        if (skin == null) skin = g.gameObject.AddComponent<GloveCuff>();
+        skin.Turn(turn);
+    }
+
+    /// <summary>This side's cuff turn about the wrist, in the glove's space (identity: on the hand's line).</summary>
+    public Quaternion CuffTurn(bool right) => cuffTurn[right ? 1 : 0];
+
     /// <summary>
     /// Test and preview hook: when set, replaces the tracked hand on a side (argument: true for the right hand).
     /// </summary>
@@ -133,22 +162,36 @@ public class ControllerHands : MonoBehaviour
     }
 
     /// <summary>
-    /// Where the arm on this side ends during the dream (slice 3, W2.3): the glove's SleeveEnd on a held controller, or
-    /// the same point on a tracked hand (a tracked hand wins). False outside the dream and when no hand is there: then
-    /// the arm hides with the glove.
+    /// The wrist the arm reaches during the dream, and the glove's (hand's) rotation there: on a held controller, or a
+    /// tracked hand (a tracked hand wins). False outside the dream and when no hand is there: then the arm hides with
+    /// the glove. Since 2026-12-19 the arm aims at the wrist and turns the cuff onto its forearm (SetCuff).
     /// </summary>
-    public bool TryGetSleeveEnd(bool right, out Vector3 point) => TryGetSleeveEnd(right, out point, out _);
-
-    /// <summary>As above, with the glove's rotation there (+z to the fingers, +y out of the back of the hand): the arm
-    /// follows the hand's line (headset verdict 2026-12-16).</summary>
-    public bool TryGetSleeveEnd(bool right, out Vector3 point, out Quaternion glove)
+    public bool TryGetWrist(bool right, out Vector3 wrist, out Quaternion glove)
     {
-        point = default;
+        wrist = default;
         glove = Quaternion.identity;
         if (!Dressed) return false;
         if (!TryGetTrackedFrame(right, out HandFrame frame) && !TryGetFrame(right, out frame)) return false;
-        point = frame.Wrist - frame.Forward * SleeveEndBack;
+        wrist = frame.Wrist;
         glove = GloveRotation(frame);
+        return true;
+    }
+
+    /// <summary>
+    /// Where the arm on this side ends during the dream (slice 3, W2.3): the glove's SleeveEnd, SleeveEndBack behind the
+    /// wrist along the cuff (turned onto the forearm, SetCuff), on a held controller or a tracked hand. False outside the
+    /// dream and when no hand is there: then the arm hides with the glove.
+    /// </summary>
+    public bool TryGetSleeveEnd(bool right, out Vector3 point) => TryGetSleeveEnd(right, out point, out _);
+
+    /// <summary>As above, with the cuff's rotation there (the glove's rotation turned by the cuff: +z towards the
+    /// fingers along the cuff, +y out of the back).</summary>
+    public bool TryGetSleeveEnd(bool right, out Vector3 point, out Quaternion cuff)
+    {
+        point = default;
+        if (!TryGetWrist(right, out Vector3 wrist, out cuff)) return false;
+        cuff *= cuffTurn[right ? 1 : 0];
+        point = wrist - cuff * Vector3.forward * SleeveEndBack;
         return true;
     }
 
@@ -160,8 +203,10 @@ public class ControllerHands : MonoBehaviour
     {
         pose = default;
         if (!TryGetFrame(false, out HandFrame frame)) return false;
+        // On the cuff's skin (it turns onto the forearm about the wrist, SetCuff; GloveCuff.OnCuff).
         Quaternion glove = GloveRotation(frame);
-        pose = new Pose(frame.Wrist + glove * WatchMountPosition, glove * Quaternion.Euler(WatchMountEuler));
+        Pose on = GloveCuff.OnCuff(WatchMountPosition, Quaternion.Euler(WatchMountEuler), cuffTurn[0]);
+        pose = new Pose(frame.Wrist + glove * on.position, glove * on.rotation);
         return true;
     }
 
