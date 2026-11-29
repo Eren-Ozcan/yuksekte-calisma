@@ -135,6 +135,8 @@ public class HarnessGrab : MonoBehaviour
     Quaternion heldUpright = Quaternion.identity;
     float restClock;
     Vector3 settleFrom;
+    /// <summary>The straps were laid in their folded shape by the put back (cleared when the harness is taken again).</summary>
+    bool strapsLaid;
     Quaternion settleFromRotation;
 
     float fallSpeed, fallClock, fallDuration, targetY;
@@ -392,6 +394,7 @@ public class HarnessGrab : MonoBehaviour
         harness.localPosition = restLocalPosition;
         harness.localRotation = restLocalRotation;
         swapped = false;
+        strapsLaid = false;
         SetHeldShown(false);
         SetShown(true);
     }
@@ -460,8 +463,9 @@ public class HarnessGrab : MonoBehaviour
             case Pose.Held: Follow(dt, c); break;
             case Pose.Settling: Settle(dt, c); break;
             case Pose.Resting:
-                // The held harness put back: its straps finish falling onto the pallets, then stop (no cost at rest).
-                if (swapped && restClock < StrapsAfterRest)
+                // The held harness put back: its straps finish folding (StrapLayTime), then nothing moves.
+                if (swapped && strapsLaid && layClock < StrapLayTime) LayStraps(dt);
+                if (swapped && !strapsLaid && restClock < StrapsAfterRest)
                 {
                     restClock += dt;
                     TickStraps(dt, c);
@@ -554,6 +558,7 @@ public class HarnessGrab : MonoBehaviour
         goneClock = 0f;
         onPlank = false;
         Current = Pose.Held;
+        strapsLaid = false;
         if (heldModel != null)
         {
             if (!swapped)
@@ -776,11 +781,16 @@ public class HarnessGrab : MonoBehaviour
             Vector3 toPosition = RestGripPosition - toRotation * heldGripPosition;
             // The film lays it down: the straps are carried along as they hang (not whipped round by the turn), and
             // fall onto the pallets from there.
-            Vector3 fromPosition = heldModel.position;
-            Quaternion fromRotation = heldModel.rotation;
+            // User feedback 2026-12-19: left to fall, the straps hung over the pallets' edge in the way. They are laid
+            // instead: folded flat beside the back pad, eased in over the same settle time.
+            if (straps != null && !strapsLaid)
+            {
+                PlanLaidStraps(toPosition, toRotation);
+                strapsLaid = true;
+                layClock = 0f;
+            }
             heldModel.SetPositionAndRotation(Vector3.Lerp(settleFrom, toPosition, sHeld), Quaternion.Slerp(settleFromRotation, toRotation, sHeld));
-            straps?.Carry(fromPosition, fromRotation);
-            TickStraps(dt, c);
+            LayStraps(dt);
             if (u < 1f - Slack) return;
             // Round 2 (supervisor, 2026-12-17): the held harness stays, lying where the heap lay, instead of a swap to
             // the heap's different shape; the heap (hidden) is back at its pose. Restart (ResetHarness) shows the heap.
@@ -800,6 +810,47 @@ public class HarnessGrab : MonoBehaviour
         float s = Mathf.SmoothStep(0f, 1f, u);
         harness.SetPositionAndRotation(Vector3.Lerp(settleFrom, RestPosition, s), Quaternion.Slerp(settleFromRotation, RestRotation, s));
     }
+
+    /// <summary>
+    /// Plans the folded strap shape for the held harness lying at framePosition, frameRotation on the pallets: the
+    /// lowest layer on the stack's top, the fold run as long as the top leaves room for along the run (less a margin).
+    /// </summary>
+    void PlanLaidStraps(Vector3 framePosition, Quaternion frameRotation)
+    {
+        Vector3 along = straps.LaidDirection(frameRotation);
+        Vector3 start = Vector3.zero;
+        for (int k = 0; k < straps.ChainCount; k++) start += straps.LaidStart(k, framePosition, frameRotation);
+        start /= Mathf.Max(1, straps.ChainCount);
+        float surface = SurfaceUnder(start, out _);
+        float room = HarnessStraps.FoldRun;
+        var stack = harness != null ? harness.parent : null;
+        if (hasStack && stack != null)
+        {
+            // Along the run from the pad to the edge of the stack's top (in the stack's space; its top is level).
+            Vector3 a = stack.InverseTransformPoint(start), d = stack.InverseTransformDirection(along);
+            float reach = float.PositiveInfinity;
+            if (d.x > 1e-5f) reach = Mathf.Min(reach, (stackBounds.max.x - a.x) / d.x);
+            if (d.x < -1e-5f) reach = Mathf.Min(reach, (stackBounds.min.x - a.x) / d.x);
+            if (d.z > 1e-5f) reach = Mathf.Min(reach, (stackBounds.max.z - a.z) / d.z);
+            if (d.z < -1e-5f) reach = Mathf.Min(reach, (stackBounds.min.z - a.z) / d.z);
+            if (!float.IsInfinity(reach)) room = reach * stack.lossyScale.x - LaidEdgeMargin;
+        }
+        straps.PlanLaid(framePosition, frameRotation, surface + StrapRadius, room);
+    }
+
+    /// <summary>The straps fold over this long from the moment the harness is let go, seconds (longer than the settle,
+    /// so the webbing is laid, not flung: about 1.5 m/s at the tips).</summary>
+    const float StrapLayTime = 0.8f;
+    float layClock;
+
+    void LayStraps(float dt)
+    {
+        layClock += dt;
+        straps?.Lay(Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(layClock / StrapLayTime)));
+    }
+
+    /// <summary>The folded straps keep this far in from the edge of the pallet stack's top, metres.</summary>
+    const float LaidEdgeMargin = 0.05f;
 
     void SwapToHeap()
     {

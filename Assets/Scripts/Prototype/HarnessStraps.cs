@@ -88,6 +88,17 @@ public class HarnessStraps
     float reachBlend;
     const float ReachBlendRate = 3f;
 
+    /// <summary>Per point, in the frame's space: the folded shape planned by <see cref="PlanLaid"/>.</summary>
+    readonly Vector3[][] laidLocal;
+    /// <summary>Per point, in the world: where <see cref="Lay"/> starts from (the points when the plan was made).</summary>
+    readonly Vector3[][] layFrom;
+    /// <summary>Height of one layer of folded webbing over the one under it, metres.</summary>
+    public const float LayerStep = 0.022f;
+    /// <summary>Longest straight run of a fold, metres (the leg loops fold back over the shoulder straps).</summary>
+    public const float FoldRun = 0.26f;
+    /// <summary>Shortest straight run of a fold, metres, however little room the surface leaves.</summary>
+    const float MinFoldRun = 0.12f;
+
     public int ChainCount => bones.Length;
     public int BoneCount { get; }
 
@@ -114,6 +125,8 @@ public class HarnessStraps
         reachBelow = new float[chains][];
         reachTarget = new float[chains][];
         flatten = new float[chains][];
+        laidLocal = new Vector3[chains][];
+        layFrom = new Vector3[chains][];
         int k = 0;
         foreach (Transform start in root)
         {
@@ -138,6 +151,8 @@ public class HarnessStraps
             reachBelow[k] = new float[n + 1];
             reachTarget[k] = new float[n + 1];
             flatten[k] = new float[n];
+            laidLocal[k] = new Vector3[n + 1];
+            layFrom[k] = new Vector3[n + 1];
             for (i = 0; i < n; i++)
             {
                 restLocalRotation[k][i] = chain[i].localRotation;
@@ -456,6 +471,106 @@ public class HarnessStraps
                 reachBelow[k][i] = dt <= 0f ? reach[i] : Mathf.MoveTowards(reachBelow[k][i], reach[i], ReachRate * dt);
         }
     }
+
+    /// <summary>
+    /// Plans the shape the straps are laid in when the harness is put back (user feedback 2026-12-19: left to fall
+    /// they hung over the pallets' edge in the way): each chain runs out flat from the back pad the way it hangs, then
+    /// folds back over itself in layers (LayerStep apart, a half turn at each end) until its length is used up, so the
+    /// whole strap lies in a short flat bundle beside the pad. framePosition and frameRotation are the frame's final pose
+    /// (the harness lying where it is put); surfaceY is the height the lowest layer rests at (the surface plus the strap
+    /// radius); room is how far the surface reaches from the pad along the run, metres (the fold run shrinks to fit).
+    /// The plan is kept in the frame's space, so it moves with the harness while the film lays it down.
+    /// </summary>
+    public void PlanLaid(Vector3 framePosition, Quaternion frameRotation, float surfaceY, float room)
+    {
+        Vector3 along = LaidDirection(frameRotation);
+        for (int k = 0; k < bones.Length; k++)
+        {
+            var rp = restPoint[k];
+            int n = rp.Length;
+            for (int i = 0; i < n; i++) layFrom[k][i] = point[k][i];
+            // Where the chain starts once the harness lies there; both chains run the same way, side by side.
+            Vector3 start = framePosition + frameRotation * rp[0];
+            float run = Mathf.Clamp(room, MinFoldRun, FoldRun);
+            float turn = LayerStep * 0.5f;
+            float leg = run + Mathf.PI * turn;
+            Vector3 origin = new Vector3(start.x, surfaceY, start.z);
+            float s = 0f;
+            Quaternion toLocal = Quaternion.Inverse(frameRotation);
+            laidLocal[k][0] = rp[0];
+            for (int i = 1; i < n; i++)
+            {
+                s += length[k][i - 1];
+                int layer = Mathf.FloorToInt(s / leg);
+                float u = s - layer * leg;
+                bool outward = (layer & 1) == 0;
+                float y = surfaceY + layer * LayerStep;
+                Vector3 w;
+                if (u <= run)
+                    w = origin + along * (outward ? u : run - u);
+                else
+                {
+                    // The half turn up onto the next layer, at the far end (outward) or back at the pad.
+                    float a = (u - run) / turn;
+                    float x = (outward ? run : 0f) + (outward ? 1f : -1f) * Mathf.Sin(a) * turn;
+                    w = origin + along * x;
+                    y += turn - Mathf.Cos(a) * turn;
+                }
+                w.y = y;
+                laidLocal[k][i] = toLocal * (w - framePosition);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The flat direction the straps run out in when the frame has frameRotation: the way they hang from the back pad
+    /// (both chains averaged), laid flat. Away from the pad, so the folded straps lie beside it, not under it.
+    /// </summary>
+    public Vector3 LaidDirection(Quaternion frameRotation)
+    {
+        Vector3 along = Vector3.zero;
+        for (int k = 0; k < bones.Length; k++)
+        {
+            var rp = restPoint[k];
+            along += frameRotation * (rp[rp.Length - 1] - rp[0]);
+        }
+        along.y = 0f;
+        if (along.sqrMagnitude < 1e-8f) along = frameRotation * Vector3.forward;
+        along.y = 0f;
+        return along.sqrMagnitude > 1e-8f ? along.normalized : Vector3.forward;
+    }
+
+    /// <summary>Where chain k starts once the frame lies at framePosition and frameRotation (its pad end).</summary>
+    public Vector3 LaidStart(int chain, Vector3 framePosition, Quaternion frameRotation) =>
+        framePosition + frameRotation * restPoint[chain][0];
+
+    /// <summary>
+    /// Poses the straps between where they were when <see cref="PlanLaid"/> ran (blend 0) and the folded shape (blend 1),
+    /// kinematically: no gravity, no swing, the bones lying flat. The shape follows the frame as it moves.
+    /// </summary>
+    public void Lay(float blend)
+    {
+        float t = Mathf.Clamp01(blend);
+        for (int k = 0; k < bones.Length; k++)
+        {
+            var p = point[k];
+            p[0] = bones[k][0].position;
+            for (int i = 1; i < p.Length; i++)
+            {
+                p[i] = Vector3.Lerp(layFrom[k][i], frame.TransformPoint(laidLocal[k][i]), t);
+                // On its way a strap that hung beside the stack is lifted over its edge, not drawn through it.
+                if (t < 1f) Collide?.Invoke(ref p[i]);
+                previous[k][i] = p[i];
+                contact[k][i] = true;
+            }
+            for (int i = 0; i < flatten[k].Length; i++) flatten[k][i] = Mathf.Max(flatten[k][i], t);
+        }
+        accumulator = 0f;
+        Apply(0f);
+    }
+
+    /// <summary>The planned folded shape, point by point, in the world (tests and probes).</summary>
+    public Vector3 LaidPoint(int chain, int index) => frame.TransformPoint(laidLocal[chain][index]);
 
     /// <summary>
     /// The harness was moved as a whole (a snap of the hand's turn, the film laying it down): the straps go with it as

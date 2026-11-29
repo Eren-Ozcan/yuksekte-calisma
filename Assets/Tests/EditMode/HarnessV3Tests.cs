@@ -536,7 +536,7 @@ public class HarnessV3Tests
         // Flat, back pad down: its straps' line level, its front (local +z, where the shoulder arch stands) up.
         Assert.Less(Mathf.Abs(Vector3.Dot(held.up, Vector3.up)), 0.01f, "lying flat");
         Assert.Greater(Vector3.Dot(held.forward, Vector3.up), 0.99f, "back pad down");
-        // The straps fall onto the pallets and stop, never inside, never whipped.
+        // The straps stay laid there, never inside, never whipped.
         for (int i = 0; i < Mathf.RoundToInt(2f / Dt); i++)
         {
             before = Snapshot();
@@ -544,6 +544,18 @@ public class HarnessV3Tests
             whip = Mathf.Max(whip, RelativeSpeed(before));
             foreach (var p in StrapPoints()) Assert.IsFalse(InsideStack(p, 2e-3f), $"lying: a strap point inside the pallets at {p}");
         }
+        // User feedback 2026-12-19: put back, the straps lie folded on the pallets' top, none hanging over its edge.
+        float highest = float.NegativeInfinity, outside = float.NegativeInfinity;
+        for (int k = 0; k < grab.Straps.ChainCount; k++)
+            for (int i = 1; i < grab.Straps.PointCount(k); i++)
+            {
+                Vector3 local = stack.InverseTransformPoint(grab.Straps.Point(k, i));
+                outside = Mathf.Max(outside, Mathf.Max(Mathf.Abs(local.x) - 0.6f, Mathf.Abs(local.z) - 0.4f));
+                highest = Mathf.Max(highest, local.y - StackTop);
+            }
+        TestContext.WriteLine($"[HarnessV3] put back: straps folded, highest point {highest * 100f:0.0} cm over the top, nearest the edge {-outside * 100f:0.0} cm in");
+        Assert.Less(outside, -0.02f, $"no strap point over the pallets' edge ({outside * 100f:0.0} cm past it)");
+        Assert.Less(highest, 0.10f, $"the folded straps lie low ({highest * 100f:0.0} cm over the top)");
         TestContext.WriteLine($"[HarnessV3] put back: fastest strap point {whip:0.00} m/s (neither still nor carried)");
         Assert.Less(whip, 2.5f, $"no strap shoots out as it is laid down ({whip:0.00} m/s (neither still nor carried))");
         Assert.Less(grab.Straps.MaxSpeed, 0.03f, "after 2 s the straps lie still");
@@ -566,10 +578,10 @@ public class HarnessV3Tests
         Assert.IsTrue(grab.Held && grab.HeldShown, "taken again off the pallets");
         float fastest = 0f;
         for (int i = 0; i < 36; i++) { Frame(); fastest = Mathf.Max(fastest, grab.Straps.MaxSpeed); }
-        // Taken up from lying flat, the straps that lay on the pallets swing down off its edge under gravity (a fall of
-        // some 0.3 m): up to about 3 m/s, never past the cap on a strap point's kept motion (3.02 m/s).
+        // Taken up from lying folded, the straps unfold and swing down under gravity (a fall of some 0.4 m): up to the
+        // cap on a strap point's kept motion (MaxMove 0.042 m a 72 Hz step, 3.02 m/s), never past it.
         TestContext.WriteLine($"[HarnessV3] taken again from lying on the pallets: fastest strap {fastest:0.00} m/s");
-        Assert.Less(fastest, 3.0f, $"taken again from lying there no strap is flung ({fastest:0.00} m/s)");
+        Assert.Less(fastest, 3.03f, $"taken again from lying there no strap is flung ({fastest:0.00} m/s)");
         rightInput = default;
         Frame();
         grab.ResetHarness();
