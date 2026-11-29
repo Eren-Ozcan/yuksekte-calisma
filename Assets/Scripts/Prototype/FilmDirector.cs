@@ -132,7 +132,7 @@ public class FilmDirector : MonoBehaviour
     // blocks, which showed as a stutter in the 0.9 s drop (audit 2026-12-09).
     float fallClock;
     /// <summary>Why the run is paused (DESIGN 11.7); it resumes when every reason has cleared.</summary>
-    [System.Flags] public enum PauseReason { None = 0, Headset = 1, Focus = 2, Tracking = 4 }
+    [System.Flags] public enum PauseReason { None = 0, Headset = 1, Focus = 2, Tracking = 4, TrackingOrigin = 8 }
     public PauseReason PauseReasons { get; private set; }
     float savedFadeLevel;
     string savedFadeText = "";
@@ -155,6 +155,31 @@ public class FilmDirector : MonoBehaviour
     float earlyFallClock;
     float earlyFallLineLength;
 
+    // ---- Tracking origin change (headset run 2026-12-20: the floor set again mid-run put the eye into the slab) ----
+    /// <summary>Frames to wait after the change at least: the runtime applies a pending change a little later.</summary>
+    public const int RecalibrateMinFrames = 24;
+    /// <summary>Steady frames in a row before the head is measured again (about 0.17 s at 72 fps).</summary>
+    public const int RecalibrateSteadyFrames = 12;
+    /// <summary>Frames after which the run goes on with whatever was measured (5 s at 72 fps), steady or not.</summary>
+    public const int RecalibrateMaxFrames = 360;
+    /// <summary>Most the head may move (metres) and turn (degrees) in one frame and still count as steady.</summary>
+    public const float RecalibrateStepMove = 0.005f, RecalibrateStepTurn = 0.5f;
+    /// <summary>How many frames of head pose are kept; the oldest is the pose from before the change.</summary>
+    const int PoseHistory = 6;
+    readonly Vector3[] poseLocal = new Vector3[PoseHistory];
+    readonly float[] poseYaw = new float[PoseHistory];
+    int poseCount, poseNext;
+    bool recalibrating;
+    int recalibrateFrames, recalibrateSteady;
+    Vector3 recalibrateFromLocal, recalibrateLastLocal;
+    float recalibrateFromYaw;
+    Quaternion recalibrateLastRotation;
+    readonly List<float> recalibrateHeights = new List<float>();
+    /// <summary>Waiting for a steady head after a tracking origin change (the run is paused and black meanwhile).</summary>
+    public bool Recalibrating => recalibrating;
+    /// <summary>Completed re-measurements after a tracking origin change, for checks.</summary>
+    public int Recalibrations { get; private set; }
+
     void Start()
     {
         timeline.CueFired += OnCue;
@@ -167,6 +192,8 @@ public class FilmDirector : MonoBehaviour
             OVRManager.InputFocusAcquired += FocusAcquired;
             OVRManager.TrackingLost += TrackingLost;
             OVRManager.TrackingAcquired += TrackingAcquired;
+            OVRManager.TrackingOriginChangePending += OnTrackingOriginChangePending;
+            if (OVRManager.display != null) OVRManager.display.RecenteredPose += TrackingOriginChanged;
         }
         GoIdle();
         started = true;
@@ -182,6 +209,8 @@ public class FilmDirector : MonoBehaviour
         OVRManager.InputFocusAcquired -= FocusAcquired;
         OVRManager.TrackingLost -= TrackingLost;
         OVRManager.TrackingAcquired -= TrackingAcquired;
+        OVRManager.TrackingOriginChangePending -= OnTrackingOriginChangePending;
+        if (OVRManager.display != null) OVRManager.display.RecenteredPose -= TrackingOriginChanged;
         if (Paused) { Time.timeScale = pausedTimeScale; AudioListener.pause = false; }
     }
 
@@ -192,6 +221,7 @@ public class FilmDirector : MonoBehaviour
     {
         if (Paused) { Paused = false; Time.timeScale = pausedTimeScale; AudioListener.pause = false; }
         PauseReasons = PauseReason.None;
+        recalibrating = false;
         // Stopping the clock drops its gates, so a hold ends here; the actions go back to waiting for their cues.
         timeline.Stop();
         if (actions != null) actions.ResetAll();
@@ -279,7 +309,9 @@ public class FilmDirector : MonoBehaviour
 
     void Update()
     {
-        if (!started || Paused) return;
+        if (!started) return;
+        if (recalibrating) StepRecalibration();
+        if (Paused) return;
         switch (Current)
         {
             case Phase.Idle:
@@ -954,10 +986,150 @@ public class FilmDirector : MonoBehaviour
     public void TrackingLost() => Interrupt(PauseReason.Tracking);
     public void TrackingAcquired() => Uninterrupt(PauseReason.Tracking, 0f);
 
+    void OnTrackingOriginChangePending(OVRManager.TrackingOrigin origin, OVRPose? poseInPreviousSpace) => TrackingOriginChanged();
+
+    void LateUpdate()
+    {
+        // The head pose of the last few frames, in the rig's space: the oldest is from before a tracking origin change,
+        // whether the change shows in the head a frame before its event or after it.
+        if (recalibrating || placement == null) return;
+        poseLocal[poseNext] = placement.HeadLocal;
+        poseYaw[poseNext] = placement.HeadLocalYaw;
+        poseNext = (poseNext + 1) % PoseHistory;
+        poseCount = Mathf.Min(poseCount + 1, PoseHistory);
+    }
+
+    /// <summary>
+    /// The tracking origin changed under the trainee: the floor height was set again (Meta's floor setup, also from the
+    /// system menu mid-run) or the view was recentred (OVRManager.TrackingOriginChangePending, OVRDisplay.RecenteredPose).
+    /// Head heights and positions measured before mean something else now. In Idle only the measurements start again
+    /// (the start re-places everything anyway). In a run: pause and black (<see cref="PauseReason.TrackingOrigin"/>),
+    /// wait for a steady head, measure its height again, put it back where it was in the world on the floor plane and in
+    /// yaw, the floor on the real floor (on the site: the lift set again from the new height, as at the start; in the
+    /// bedroom: the head's old height), the stay-in-place spot moved along, and go on where the run was. Another change
+    /// while waiting starts the wait again. Public for tests (they stand in for the events).
+    /// </summary>
+    public void TrackingOriginChanged()
+    {
+        if (Current == Phase.Idle)
+        {
+            headHeights.Clear();
+            IdleStill = 0f;
+            lastHeadLocal = placement.HeadLocal;
+            lastHeadRotation = head.localRotation;
+            return;
+        }
+        if (!recalibrating)
+        {
+            // The oldest pose kept: before the change.
+            int oldest = poseCount < PoseHistory ? 0 : poseNext;
+            recalibrateFromLocal = poseCount > 0 ? poseLocal[oldest] : placement.HeadLocal;
+            recalibrateFromYaw = poseCount > 0 ? poseYaw[oldest] : placement.HeadLocalYaw;
+        }
+        recalibrating = true;
+        recalibrateFrames = 0;
+        recalibrateSteady = 0;
+        recalibrateHeights.Clear();
+        recalibrateLastLocal = placement.HeadLocal;
+        recalibrateLastRotation = head.localRotation;
+        Interrupt(PauseReason.TrackingOrigin);
+    }
+
+    /// <summary>
+    /// One frame of the wait after a tracking origin change: counts steady frames (only once every other pause reason
+    /// has cleared, so a change made from the system menu is measured after the menu has closed) and finishes when the
+    /// head has been steady long enough, or at <see cref="RecalibrateMaxFrames"/>. Frame counts, not time: the clock is
+    /// stopped while paused.
+    /// </summary>
+    void StepRecalibration()
+    {
+        Vector3 local = placement.HeadLocal;
+        Quaternion rotation = head.localRotation;
+        bool steady = (local - recalibrateLastLocal).magnitude <= RecalibrateStepMove &&
+                      Quaternion.Angle(rotation, recalibrateLastRotation) <= RecalibrateStepTurn;
+        recalibrateLastLocal = local;
+        recalibrateLastRotation = rotation;
+        if (PauseReasons != PauseReason.TrackingOrigin)
+        {
+            recalibrateFrames = 0;
+            recalibrateSteady = 0;
+            recalibrateHeights.Clear();
+            return;
+        }
+        recalibrateFrames++;
+        if (steady)
+        {
+            recalibrateSteady++;
+            recalibrateHeights.Add(local.y);
+        }
+        else
+        {
+            recalibrateSteady = 0;
+            recalibrateHeights.Clear();
+        }
+        if ((recalibrateFrames >= RecalibrateMinFrames && recalibrateSteady >= RecalibrateSteadyFrames) ||
+            recalibrateFrames >= RecalibrateMaxFrames)
+            FinishRecalibration();
+    }
+
+    /// <summary>Highest head over the floor taken as a person standing on it, metres (above it the origin is wrong).</summary>
+    public const float MaxStandingHeadHeight = 2.2f;
+
+    /// <summary>
+    /// The lift after a tracking origin change on the site, from the head's new tracked height and its eye height over
+    /// the slab before the change. Film mode: as at the start (12.5), a head under the seated height is lifted to the
+    /// standing eye height, else none. Walk mode: none while the new height is one a person standing on the floor can
+    /// have (seated height .. <see cref="MaxStandingHeadHeight"/>), so the slab top is the real floor; outside it the
+    /// origin is not on the floor (the Stage space falls back to eye level while the floor is set again, and the head
+    /// reads about 0, which put the eye into the slab in the headset run of 2026-12-20): the eye stays at its height from
+    /// before (or the standing eye height if that was not a standing one either) until the next change puts the floor
+    /// back. Public for tests.
+    /// </summary>
+    public static float LiftAfterOriginChange(PrototypeSettings s, bool walkMode, float height, float eyeBefore)
+    {
+        bool standing = height >= s.seatedHeadHeight && height <= MaxStandingHeadHeight;
+        if (!walkMode) return height < s.seatedHeadHeight ? s.standingEyeHeight - height : 0f;
+        if (standing) return 0f;
+        bool eyeWasStanding = eyeBefore >= s.seatedHeadHeight && eyeBefore <= MaxStandingHeadHeight;
+        return (eyeWasStanding ? eyeBefore : s.standingEyeHeight) - height;
+    }
+
+    void FinishRecalibration()
+    {
+        recalibrating = false;
+        Recalibrations++;
+        float height = Median(recalibrateHeights, placement.HeadLocal.y);
+        Vector3 spotWorld = placement.RigToWorld(SpotLocal);
+        switch (Current)
+        {
+            case Phase.Running:
+                // The site: the floor stays the slab top; the new height sets the lift again (LiftAfterOriginChange).
+                float eyeBefore = recalibrateFromLocal.y + placement.Lift;
+                placement.Rebase(recalibrateFromLocal, recalibrateFromYaw, false);
+                StartHeadHeight = height;
+                placement.SetLift(LiftAfterOriginChange(settings, WalkMode, height, eyeBefore));
+                break;
+            case Phase.Bedroom:
+            case Phase.Ending:
+                // Sitting up on the bed: the head was placed at its height over the mattress (12.7) and stays there.
+                placement.Rebase(recalibrateFromLocal, recalibrateFromYaw, true);
+                break;
+            // Black (after the kick, or the early fall's black; a fall paused goes to black): nothing on show, and the
+            // bedroom places the head afresh.
+        }
+        SpotLocal = placement.WorldToRig(spotWorld);
+        lastWalk = placement.Walk;
+        // The pose history starts again from the new origin.
+        poseCount = 0;
+        poseNext = 0;
+        Uninterrupt(PauseReason.TrackingOrigin, 0f);
+    }
+
     /// <summary>Clears every pause reason at once (offline audio capture, which has no headset). Public for tests.</summary>
     public void ClearInterruptions(float secondsOff)
     {
         if (PauseReasons == PauseReason.None) return;
+        recalibrating = false;
         PauseReasons = PauseReason.Headset;
         Uninterrupt(PauseReason.Headset, secondsOff);
     }

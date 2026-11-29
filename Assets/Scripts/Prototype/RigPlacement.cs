@@ -217,6 +217,42 @@ public class RigPlacement : MonoBehaviour
     /// <summary>Head position relative to the rig root (tracking space), metres.</summary>
     public Vector3 HeadLocal => rig.InverseTransformPoint(head.position);
 
+    /// <summary>The head's steady yaw relative to the rig root (tracking space), degrees.</summary>
+    public float HeadLocalYaw => HeadYaw();
+
+    /// <summary>A point in the rig's (tracking) space in the world, with the rig where it is now.</summary>
+    public Vector3 RigToWorld(Vector3 local) => rig.TransformPoint(local);
+
+    /// <summary>A world point in the rig's (tracking) space, with the rig where it is now.</summary>
+    public Vector3 WorldToRig(Vector3 world) => rig.InverseTransformPoint(world);
+
+    /// <summary>
+    /// The tracking origin moved under the rig (the floor height was set again, or the view was recentred): re-places
+    /// the rig so that the head is back where the old head pose put it in the world, on the floor plane and in yaw. The
+    /// old pose is given in the rig's space as it was before the change (read it a few frames before the change came).
+    /// Height: keepHeight puts the head back at its old world height too (the bedroom, where the head is placed at a
+    /// fixed height); otherwise the rig keeps its floor (the slab top plus lift minus drop), so the head stands at its
+    /// new tracked height over the real floor and the caller sets the lift again. Advance, lift, drop, walk and turn are
+    /// kept: only the base pose changes, so a glide or the walk limits go on from where they were. Only while the view
+    /// is black. Counts as a re-placement (<see cref="Placements"/>).
+    /// </summary>
+    public void Rebase(Vector3 oldHeadLocal, float oldHeadLocalYaw, bool keepHeight)
+    {
+        Vector3 target = rig.TransformPoint(oldHeadLocal);
+        float targetYaw = rig.eulerAngles.y + oldHeadLocalYaw;
+        Vector3 local = rig.InverseTransformPoint(head.position);
+        Quaternion rotation = Quaternion.Euler(0f, targetYaw - HeadYaw(), 0f);
+        Vector3 position = target - rotation * local;
+        Vector3 offsets = Walk + TurnShift + startSpot.forward * Advance + Vector3.up * (Lift - Drop) +
+                          startSpot.right * (FallSide * FallSlip(Drop));
+        float baseY = keepHeight ? position.y - offsets.y : basePosition.y;
+        basePosition = position - offsets;
+        basePosition.y = baseY;
+        baseRotation = Quaternion.AngleAxis(-Turn, Vector3.up) * rotation;
+        Placements++;
+        Apply();
+    }
+
     /// <summary>
     /// Bedroom placement (DESIGN 12.7): re-places the rig so that the head is over the spot, facing the spot's forward,
     /// at the given world height. Advance, lift and drop go to zero. Only while the view is black.
