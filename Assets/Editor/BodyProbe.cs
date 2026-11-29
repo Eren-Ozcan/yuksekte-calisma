@@ -85,7 +85,137 @@ public static class BodyProbe
         }
         if (only == null || only.Contains("wrist")) WristStrip();
         if (only == null || only.Contains("high")) HighStrip();
+        if (only == null || only.Contains("sweep")) SweepStrip();
+        if (only == null || only.Contains("face")) FaceStrip();
         Debug.Log("[BodyProbe] Done: " + Path.GetFullPath(folder));
+    }
+
+    // ---- The arm's join to the glove (user feedback 2026-12-20: "the sleeve comes out of place") ----
+
+    struct ArmStats
+    {
+        public float flex, side, cuffTurn, cuffBone, kink, gap, hemFromWrist, push, elbowPush, eyeUpper, eyeFore;
+    }
+
+    /// <summary>
+    /// The sleeve's join to the glove on one side, as the eye sees it: the wrist's bend; the cuff's turn (asked, and the
+    /// cuff bone's actual turn); the kink at the hem (angle between the forearm sleeve's axis and the glove cuff's axis);
+    /// the gap from the sleeve's end to the cuff's axis segment (SleeveEnd back by the cuff slide); the hem's distance
+    /// from the wrist; how far the eye clearance moved the sleeve's end and the elbow (against the same solve without
+    /// eyes); each segment's nearest distance to either eye.
+    /// </summary>
+    static ArmStats Stats(bool right)
+    {
+        var s = new ArmStats();
+        Vector2 bend = arms.Wrist(right);
+        s.flex = bend.x;
+        s.side = bend.y;
+        s.cuffTurn = Quaternion.Angle(Quaternion.identity, hands.CuffTurn(right));
+        var glove = right ? hands.RightGlove : hands.LeftGlove;
+        var skin = glove != null ? glove.GetComponent<GloveCuff>() : null;
+        s.cuffBone = skin != null && skin.Cuff != null ? Quaternion.Angle(Quaternion.identity, skin.Cuff.localRotation) : -1f;
+        if (!hands.TryGetWrist(right, out Vector3 wrist, out Quaternion gloveRotation)) return s;
+        Vector3 cuffAxis = gloveRotation * hands.CuffTurn(right) * Vector3.forward;
+        Vector3 end = arms.End(right), elbow = arms.Elbow(right);
+        s.kink = Vector3.Angle(end - elbow, cuffAxis);
+        Vector3 sleeveEnd = wrist - cuffAxis * ControllerHands.SleeveEndBack;
+        s.gap = ArmRig.SegmentDistance(end, sleeveEnd - cuffAxis * arms.Settings.armCuffSlide, sleeveEnd);
+        s.hemFromWrist = Vector3.Distance(end, wrist);
+        // The same solve without the eyes.
+        float roll = 0f, scale = 1f;
+        ArmRig.SolveHand(feet.ShoulderPoint(right), wrist, gloveRotation, feet.transform, right, arms.Settings, ref roll, ref scale,
+            Dt, out _, out Vector3 freeElbow, out Vector3 freeEnd, false);
+        s.push = Vector3.Distance(freeEnd, end);
+        s.elbowPush = Vector3.Distance(freeElbow, elbow);
+        s.eyeUpper = s.eyeFore = float.MaxValue;
+        foreach (float k in new[] { -ArmRig.EyeHalfSpacing, ArmRig.EyeHalfSpacing })
+        {
+            Vector3 eyeAt = head.position + head.right * k;
+            s.eyeUpper = Mathf.Min(s.eyeUpper, ArmRig.SegmentDistance(eyeAt, arms.Root(right), elbow));
+            s.eyeFore = Mathf.Min(s.eyeFore, ArmRig.SegmentDistance(eyeAt, elbow, end));
+        }
+        return s;
+    }
+
+    static string StatsCsv(ArmStats s)
+    {
+        var c = CultureInfo.InvariantCulture;
+        return string.Join(",", s.flex.ToString("0", c), s.side.ToString("0", c), s.cuffTurn.ToString("0", c), s.cuffBone.ToString("0", c),
+            s.kink.ToString("0", c), (s.gap * 100f).ToString("0.0", c), (s.hemFromWrist * 100f).ToString("0.0", c),
+            (s.push * 100f).ToString("0.0", c), (s.elbowPush * 100f).ToString("0.0", c), s.eyeUpper.ToString("0.000", c), s.eyeFore.ToString("0.000", c));
+    }
+
+    const string StatsHeader = "flex,side,cuff_turn,cuff_bone,hem_kink,gap_cm,hem_wrist_cm,eye_push_cm,eye_elbow_cm,eye_upper_m,eye_fore_m";
+
+    /// <summary>
+    /// Both hands raised at the face, fingers up (user feedback 2026-12-20: the wrists look broken and the sleeve comes off
+    /// the cuff): palms facing each other, facing out (hands up) and facing the face, near and farther, the head level and
+    /// 35 degrees down. Per pose an eye frame and a close view of each wrist from outside; per arm the join's numbers
+    /// (face.csv).
+    /// </summary>
+    static void FaceStrip()
+    {
+        var poses = new (string name, Vector3 at, Vector3 euler)[]
+        {
+            ("palms in", new Vector3(0.10f, -0.08f, 0.28f), new Vector3(-80f, -10f, 0f)),
+            ("palms out", new Vector3(0.14f, -0.06f, 0.30f), new Vector3(-80f, 0f, 90f)),
+            ("palms to face", new Vector3(0.10f, -0.10f, 0.28f), new Vector3(-80f, 0f, -90f)),
+            ("sweep face key", new Vector3(0.10f, -0.08f, 0.28f), new Vector3(-60f, -30f, 0f)),
+            ("palms in, far", new Vector3(0.12f, -0.05f, 0.40f), new Vector3(-75f, -10f, 0f)),
+            ("palms in, close", new Vector3(0.09f, -0.10f, 0.22f), new Vector3(-85f, -10f, 0f)),
+        };
+        var c = CultureInfo.InvariantCulture;
+        var log = new StringBuilder("pose,pitch,arm," + StatsHeader + ",cuff_tail_off_axis_m\n");
+        var eyeFrames = new List<Texture2D>();
+        var staleFrames = new List<Texture2D>();
+        var closeFrames = new List<Texture2D>();
+        foreach (float pitch in new[] { 0f, 35f })
+        {
+            var p = new HeadPose { eye = new Vector3(0f, EyeHeight, -0.6f), pitch = pitch, yaw = 0f };
+            for (int i = 0; i < 108; i++) Step(p, 0f);
+            Vector3 level = p.eye;
+            foreach (var (name, at, euler) in poses)
+            {
+                foreach (bool right in new[] { false, true })
+                {
+                    float x = right ? 1f : -1f;
+                    Vector3 wrist = level + new Vector3(at.x * x, at.y, at.z);
+                    Quaternion rotation = Quaternion.Euler(euler.x, euler.y * x, euler.z * x);
+                    Transform anchor = right ? hands.RightAnchor : hands.LeftAnchor;
+                    Vector3 offset = new Vector3(hands.WristOffset.x * x, hands.WristOffset.y, hands.WristOffset.z);
+                    anchor.SetPositionAndRotation(wrist - rotation * offset, rotation);
+                }
+                PoseHead(p);
+                hands.Refresh();
+                for (int i = 0; i < 40; i++) feet.Follow(Dt);
+                foreach (bool right in new[] { false, true })
+                    log.Append(string.Join(",", name, pitch.ToString("0", c), right ? "right" : "left", StatsCsv(Stats(right)),
+                        CuffTailOffAxis(right).ToString("0.000", c))).Append('\n');
+                eyeFrames.Add(Render3rd(head.position, head.rotation, FrameW, FrameH, 90f, $"face {name} pitch {pitch:0}", EyeNear));
+                bakeSkins = false;
+                try { staleFrames.Add(Render3rd(head.position, head.rotation, FrameW, FrameH, 90f, $"face {name} pitch {pitch:0} stale skin", EyeNear)); }
+                finally { bakeSkins = true; }
+                foreach (bool right in new[] { false, true })
+                {
+                    // The join as the eye sees it, magnified (from the eye, 40 degrees), and from the side of the forearm,
+                    // square to it and to the eye's line.
+                    Vector3 hem = arms.End(right);
+                    closeFrames.Add(Render3rd(head.position, Quaternion.LookRotation(hem - head.position, head.up), FrameW / 2, FrameH / 2,
+                        40f, $"face {name} {(right ? "right" : "left")} eye zoom", EyeNear));
+                    Vector3 axis = (hem - arms.Elbow(right)).normalized;
+                    Vector3 square = Vector3.Cross(axis, hem - head.position).normalized;
+                    if (Vector3.Dot(square, feet.transform.right * (right ? 1f : -1f)) < 0f) square = -square;
+                    Vector3 from = hem + square * 0.4f;
+                    closeFrames.Add(Render3rd(from, Quaternion.LookRotation(hem - from, Vector3.up), FrameW / 2, FrameH / 2, 40f,
+                        $"face {name} {(right ? "right" : "left")} side"));
+                }
+            }
+        }
+        SaveStrip(eyeFrames, "face_eye");
+        SaveStrip(staleFrames, "face_eye_stale");
+        SaveStrip(closeFrames, "face_close");
+        File.WriteAllText(Path.Combine(folder, "face.csv"), log.ToString());
+        Debug.Log("[BodyProbe] face\n" + log);
     }
 
     // ---- Head paths ----
@@ -325,6 +455,101 @@ public static class BodyProbe
         Debug.Log("[BodyProbe] wrist\n" + log);
     }
 
+    // ---- A moving hand (user feedback 2026-12-19: "the arms fold strangely") ----
+
+    /// <summary>
+    /// The right hand (the left mirrored) through the film's hand moves at 72 Hz, eased between key poses relative to the
+    /// level eye (head still, 35 degrees down): hanging, the controller grip, palm down, palm up, a reach down to the
+    /// pallets, lifting the harness to look at it, a hand at the face, a watch glance, a hand across the body, the grip
+    /// again. Per frame the elbows' speed against the hands' (sweep.csv); every 0.4 s a frame from the front right
+    /// (sweep_front) and from the eye (sweep_eye). The largest elbow speed and the frames over 1 m/s go to the log.
+    /// </summary>
+    static void SweepStrip()
+    {
+        var p = new HeadPose { eye = new Vector3(0f, EyeHeight, -0.6f), pitch = 35f, yaw = 0f };
+        for (int i = 0; i < 108; i++) Step(p, 0f);
+        Vector3 level = p.eye;
+        var keys = new (float t, string name, Vector3 at, Vector3 euler)[]
+        {
+            (0.0f, "hanging", new Vector3(0.22f, -0.78f, 0.02f), new Vector3(80f, 0f, 10f)),
+            (1.0f, "grip", new Vector3(0.20f, -0.50f, 0.30f), new Vector3(25f, -10f, 20f)),
+            (2.0f, "palm down", new Vector3(0.20f, -0.50f, 0.30f), new Vector3(15f, -5f, 90f)),
+            (2.8f, "palm up", new Vector3(0.20f, -0.50f, 0.30f), new Vector3(15f, -5f, -80f)),
+            (3.8f, "reach pallets", new Vector3(0.35f, -0.85f, 0.45f), new Vector3(60f, 10f, 0f)),
+            (4.8f, "lift to look", new Vector3(0.15f, -0.30f, 0.40f), new Vector3(-20f, -20f, 0f)),
+            (5.8f, "at the face", new Vector3(0.10f, -0.08f, 0.28f), new Vector3(-60f, -30f, 0f)),
+            (6.8f, "watch glance", new Vector3(0.08f, -0.32f, 0.32f), new Vector3(10f, -80f, 80f)),
+            (7.8f, "across", new Vector3(-0.10f, -0.40f, 0.30f), new Vector3(10f, -60f, 20f)),
+            (8.8f, "grip", new Vector3(0.20f, -0.50f, 0.30f), new Vector3(25f, -10f, 20f)),
+        };
+        var c = CultureInfo.InvariantCulture;
+        var log = new StringBuilder("t,key,hand_speed_r,elbow_speed_r,hand_speed_l,elbow_speed_l,elbow_r_x,elbow_r_y,elbow_r_z,wrist_flex_r,wrist_side_r," +
+                                    string.Join(",", StatsHeader.Split(',').Select(h => h + "_r")) + "," +
+                                    string.Join(",", StatsHeader.Split(',').Select(h => h + "_l")) + "\n");
+        var front = new List<Texture2D>();
+        var eyeView = new List<Texture2D>();
+        int frames = Mathf.RoundToInt(keys[keys.Length - 1].t / Dt);
+        Vector3[] lastHand = new Vector3[2], lastElbow = new Vector3[2];
+        float worst = 0f, worstAt = 0f;
+        int fast = 0;
+        for (int f = 0; f <= frames; f++)
+        {
+            float t = f * Dt;
+            int k = 0;
+            while (k < keys.Length - 2 && keys[k + 1].t <= t) k++;
+            var a = keys[k];
+            var b = keys[k + 1];
+            float u = Mathf.Clamp01((t - a.t) / (b.t - a.t));
+            u = u * u * (3f - 2f * u);
+            Vector3 at = Vector3.Lerp(a.at, b.at, u);
+            Quaternion turn = Quaternion.Slerp(Quaternion.Euler(a.euler), Quaternion.Euler(b.euler), u);
+            Vector3 e = turn.eulerAngles;
+            foreach (bool right in new[] { false, true })
+            {
+                float x = right ? 1f : -1f;
+                Vector3 wrist = level + new Vector3(at.x * x, at.y, at.z);
+                Quaternion rotation = Quaternion.Euler(e.x, e.y * x, e.z * x);
+                Transform anchor = right ? hands.RightAnchor : hands.LeftAnchor;
+                Vector3 offset = new Vector3(hands.WristOffset.x * x, hands.WristOffset.y, hands.WristOffset.z);
+                anchor.SetPositionAndRotation(wrist - rotation * offset, rotation);
+            }
+            PoseHead(p);
+            hands.Refresh();
+            feet.Follow(Dt);
+            float[] handSpeed = new float[2], elbowSpeed = new float[2];
+            for (int i = 0; i < 2; i++)
+            {
+                bool right = i == 1;
+                Vector3 hand = arms.Target(right), elbowNow = arms.Elbow(right);
+                if (f > 0)
+                {
+                    handSpeed[i] = Vector3.Distance(hand, lastHand[i]) / Dt;
+                    elbowSpeed[i] = Vector3.Distance(elbowNow, lastElbow[i]) / Dt;
+                    if (elbowSpeed[i] > worst) { worst = elbowSpeed[i]; worstAt = t; }
+                    if (elbowSpeed[i] > 1f) fast++;
+                }
+                lastHand[i] = hand;
+                lastElbow[i] = elbowNow;
+            }
+            Vector3 er = arms.Elbow(true);
+            log.Append(string.Join(",", t.ToString("0.000", c), a.name, handSpeed[1].ToString("0.00", c), elbowSpeed[1].ToString("0.00", c),
+                handSpeed[0].ToString("0.00", c), elbowSpeed[0].ToString("0.00", c), er.x.ToString("0.000", c), er.y.ToString("0.000", c),
+                er.z.ToString("0.000", c), arms.Wrist(true).x.ToString("0", c), arms.Wrist(true).y.ToString("0", c),
+                StatsCsv(Stats(true)), StatsCsv(Stats(false)))).Append('\n');
+            if (f % Mathf.RoundToInt(0.4f / Dt) == 0)
+            {
+                string caption = $"t {t:0.0} {(u < 0.5f ? a.name : b.name)}";
+                Vector3 shoulder = feet.ShoulderPoint(true);
+                front.Add(Render3rd(shoulder + new Vector3(0.75f, 0.1f, 0.85f), Quaternion.LookRotation(new Vector3(-0.75f, -0.35f, -0.65f)), FrameW, FrameH, 55f, caption));
+                eyeView.Add(Render3rd(head.position, head.rotation, FrameW, FrameH, 90f, caption, EyeNear));
+            }
+        }
+        SaveStrip(front, "sweep_front");
+        SaveStrip(eyeView, "sweep_eye");
+        File.WriteAllText(Path.Combine(folder, "sweep.csv"), log.ToString());
+        Debug.Log($"[BodyProbe] sweep: fastest elbow {worst:0.00} m/s at {worstAt:0.00} s, elbow frames over 1 m/s {fast}");
+    }
+
     // ---- Hand above the head, arm far to the side ----
 
     // The headset's eye camera (CenterEyeAnchor) clips here: body geometry nearer than that is cut open.
@@ -476,8 +701,79 @@ public static class BodyProbe
         finally { HideClutter(false); }
     }
 
+    /// <summary>
+    /// Off for the stale comparison frames: skinned meshes are drawn as they were last skinned by the player loop.
+    /// A batch-mode editor method runs no player loop, so no SkinnedMeshRenderer is re-skinned between the probe's
+    /// renders (the glove cuffs, GloveCuff, drew unturned: probe frames up to cuff4, 2026-12-20). In the game
+    /// PostLateUpdate.UpdateAllSkinnedMeshes skins them after every LateUpdate, so the probe draws each skinned renderer
+    /// from a CPU bake of its current bones instead (the same pose the headset shows).
+    /// </summary>
+    static bool bakeSkins = true;
+
     static Texture2D Render(Vector3 position, Quaternion rotation, int width, int height, float fov = 90f, string caption = null,
         float near = 0.03f, Color? background = null)
+    {
+        if (!bakeSkins) return RenderNow(position, rotation, width, height, fov, caption, near, background);
+        var baked = new List<(SkinnedMeshRenderer skin, GameObject copy, Mesh mesh)>();
+        foreach (var skin in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (!skin.enabled || skin.sharedMesh == null) continue;
+            var mesh = new Mesh();
+            skin.BakeMesh(mesh, true);
+            var copy = new GameObject("BodyProbeBaked");
+            copy.transform.SetPositionAndRotation(skin.transform.position, skin.transform.rotation);
+            copy.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = copy.AddComponent<MeshRenderer>();
+            r.sharedMaterials = skin.sharedMaterials;
+            r.shadowCastingMode = skin.shadowCastingMode;
+            r.receiveShadows = skin.receiveShadows;
+            skin.enabled = false;
+            baked.Add((skin, copy, mesh));
+        }
+        try { return RenderNow(position, rotation, width, height, fov, caption, near, background); }
+        finally
+        {
+            foreach (var (skin, copy, mesh) in baked)
+            {
+                skin.enabled = true;
+                Object.DestroyImmediate(copy);
+                Object.DestroyImmediate(mesh);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The glove cuff's tail as skinned now (CPU bake): its vertices past SleeveEnd + 2 cm (inside the sleeve), their
+    /// largest distance from the forearm sleeve's axis line, metres. The sleeve's hem lip is 0.035 m round its axis.
+    /// </summary>
+    static float CuffTailOffAxis(bool right)
+    {
+        var glove = right ? hands.RightGlove : hands.LeftGlove;
+        if (glove == null) return -1f;
+        Vector3 a = arms.Elbow(right), b = arms.End(right);
+        Vector3 axis = (b - a).normalized;
+        float worst = -1f;
+        foreach (var skin in glove.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (skin.sharedMesh == null || skin.sharedMesh.bindposes.Length == 0) continue;
+            var mesh = new Mesh();
+            skin.BakeMesh(mesh, true);
+            Matrix4x4 toWorld = Matrix4x4.TRS(skin.transform.position, skin.transform.rotation, Vector3.one);
+            Matrix4x4 toGlove = skin.sharedMesh.bindposes[0];
+            Vector3[] rest = skin.sharedMesh.vertices, now = mesh.vertices;
+            for (int v = 0; v < rest.Length && v < now.Length; v++)
+            {
+                if (toGlove.MultiplyPoint3x4(rest[v]).z > -ControllerHands.SleeveEndBack - 0.02f) continue;
+                Vector3 p = toWorld.MultiplyPoint3x4(now[v]);
+                worst = Mathf.Max(worst, Vector3.Cross(p - a, axis).magnitude);
+            }
+            Object.DestroyImmediate(mesh);
+        }
+        return worst;
+    }
+
+    static Texture2D RenderNow(Vector3 position, Quaternion rotation, int width, int height, float fov, string caption,
+        float near, Color? background)
     {
         var go = new GameObject("BodyProbeCamera");
         var camera = go.AddComponent<Camera>();
