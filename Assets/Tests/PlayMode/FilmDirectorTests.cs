@@ -494,6 +494,153 @@ public class FilmDirectorTests
         Assert.Greater(timeline.Time, paused, "resumed");
     }
 
+    // ---- Tracking origin change (headset run 2026-12-20: the floor set again mid-run put the eye into the slab) ----
+
+    static float WorldYaw(Transform t)
+    {
+        Vector3 flat = FeetStandIn.HeadYawForward(t.forward, t.up);
+        return Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+    }
+
+    /// <summary>The runtime's change as the head sees it: the floor height and a recentre (position and yaw) at once.</summary>
+    void ShiftTrackingOrigin(float headUp, Vector3 shift, float yaw)
+    {
+        head.localPosition = Quaternion.Euler(0f, yaw, 0f) * head.localPosition + shift + Vector3.up * headUp;
+        head.localRotation = Quaternion.Euler(0f, yaw, 0f) * head.localRotation;
+    }
+
+    IEnumerator WaitForRecalibration(System.Action perFrame = null)
+    {
+        int frames = 0;
+        while (director.Recalibrating && frames++ < FilmDirector.RecalibrateMaxFrames + 50)
+        {
+            perFrame?.Invoke();
+            yield return null;
+        }
+        Assert.IsFalse(director.Recalibrating, "the wait after the change ended");
+    }
+
+    [UnityTest]
+    public IEnumerator FloorSetAgainMidRun_PausesBlack_ReMeasures_PutsTheHeadBack_AndGoesOn()
+    {
+        yield return WaitForRun();
+        yield return RunUntil(10f);
+        Vector3 before = head.position;
+        float yawBefore = WorldYaw(head);
+        float clock = timeline.Time;
+        // The change shows in the head in the same frame as its event (the worse order).
+        ShiftTrackingOrigin(0.12f, new Vector3(-0.6f, 0f, 0.4f), 70f);
+        director.TrackingOriginChanged();
+        Assert.IsTrue(director.Paused, "paused at once");
+        Assert.AreEqual(FilmDirector.PauseReason.TrackingOrigin, director.PauseReasons);
+        Assert.AreEqual(1f, fader.Level, 1e-4f, "black while the head is measured again");
+        int frames = 0;
+        float heldClock = float.NaN;
+        yield return WaitForRecalibration(() => { frames++; heldClock = timeline.Time; });
+        Assert.AreEqual(clock, heldClock, 1e-5f, "the clock held through the wait");
+        Assert.GreaterOrEqual(frames, FilmDirector.RecalibrateMinFrames - 1, "waited for a steady head");
+        Assert.IsFalse(director.Paused, "going on");
+        Assert.AreEqual(1, director.Recalibrations);
+        Assert.AreEqual(0f, Vector3.Distance(Flat(head.position), Flat(before)), 1e-3f, "the head is back where it was on the slab");
+        Assert.AreEqual(0f, Mathf.DeltaAngle(yawBefore, WorldYaw(head)), 0.1f, "looking the same way in the world");
+        Assert.AreEqual(1.77f, director.StartHeadHeight, 1e-3f, "the new height measured");
+        Assert.AreEqual(0f, placement.Lift, 1e-4f, "standing: no lift");
+        Assert.AreEqual(startSpot.position.y + 1.77f, head.position.y, 1e-3f, "the slab top is the real floor again");
+        Assert.AreEqual(Speed, Time.timeScale, 1e-4f, "time scale restored");
+        yield return RunUntil(clock + settings.resumeFadeTime * 1.5f);
+        Assert.Greater(timeline.Time, clock, "the clock runs on");
+        Assert.Less(fader.Level, 0.01f, "open again, and the stay-in-place spot moved with the origin (no dim)");
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
+    }
+
+    [UnityTest]
+    public IEnumerator FloorRaisedMidRun_UnderTheSeatedHeight_LiftsToStandingEyeHeight()
+    {
+        yield return WaitForRun();
+        yield return RunUntil(10f);
+        Assert.AreEqual(0f, placement.Lift, 1e-4f);
+        director.TrackingOriginChanged();
+        ShiftTrackingOrigin(-0.45f, Vector3.zero, 0f);
+        yield return WaitForRecalibration();
+        Assert.AreEqual(1.20f, director.StartHeadHeight, 1e-3f);
+        Assert.AreEqual(settings.standingEyeHeight - 1.20f, placement.Lift, 1e-3f, "seated now: lifted as at the start");
+        Assert.AreEqual(startSpot.position.y + settings.standingEyeHeight, head.position.y, 1e-3f);
+    }
+
+    [UnityTest]
+    public IEnumerator TrackingOriginChange_InIdle_OnlyStartsTheMeasurementsAgain()
+    {
+        for (int i = 0; i < 30; i++) yield return null;   // 1.7 s of game time: still Idle (it starts at 3 s)
+        Assert.Greater(director.IdleStill, 0.5f);
+        director.TrackingOriginChanged();
+        Assert.IsFalse(director.Paused, "nothing to pause in Idle");
+        Assert.IsFalse(director.Recalibrating);
+        Assert.AreEqual(0f, director.IdleStill, "stillness counted again");
+        ShiftTrackingOrigin(0.1f, Vector3.zero, 0f);
+        yield return WaitForRun();
+        Assert.AreEqual(1.75f, director.StartHeadHeight, 1e-3f, "the start measured the new height only");
+    }
+
+    [UnityTest]
+    public IEnumerator FloorSetFromTheSystemMenu_IsMeasuredOnlyAfterTheMenuCloses_AndAMovingHeadWaits()
+    {
+        yield return WaitForRun();
+        yield return RunUntil(10f);
+        Vector3 before = head.position;
+        director.FocusLost();
+        director.TrackingOriginChanged();
+        ShiftTrackingOrigin(-0.08f, new Vector3(0.3f, 0f, 0f), -40f);
+        for (int i = 0; i < FilmDirector.RecalibrateMaxFrames + 20; i++) yield return null;
+        Assert.IsTrue(director.Recalibrating, "no measuring while the menu is open");
+        director.FocusAcquired();
+        Assert.IsTrue(director.Paused, "still black: the head is not measured yet");
+        // A moving head keeps the wait going.
+        for (int i = 0; i < 60; i++)
+        {
+            head.localPosition += new Vector3(0.01f, 0f, 0f);
+            yield return null;
+        }
+        Assert.IsTrue(director.Recalibrating, "waiting for a steady head");
+        head.localPosition -= new Vector3(0.6f, 0f, 0f);
+        yield return WaitForRecalibration();
+        Assert.IsFalse(director.Paused);
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current, "back within the window: the run goes on");
+        Assert.AreEqual(0f, Vector3.Distance(Flat(head.position), Flat(before)), 1e-3f, "the head is back where it was");
+        Assert.AreEqual(startSpot.position.y + 1.57f, head.position.y, 1e-3f);
+    }
+
+    [UnityTest]
+    public IEnumerator TrackingOriginChange_DuringTheFall_GoesBlack_AndContinuesToTheBedroom()
+    {
+        yield return WaitForRun();
+        yield return RunUntil(Cue("kick") + 0.2f);
+        Assert.AreEqual(FilmDirector.Phase.Falling, director.Current);
+        director.TrackingOriginChanged();
+        Assert.AreEqual(FilmDirector.Phase.Black, director.Current, "black at once");
+        Assert.AreEqual(0f, placement.Drop, 1e-4f);
+        ShiftTrackingOrigin(0.05f, new Vector3(0.2f, 0f, 0f), 30f);
+        yield return WaitForRecalibration();
+        yield return RunUntil(Cue("wake") + 0.2f);
+        Assert.AreEqual(FilmDirector.Phase.Bedroom, director.Current);
+        Assert.AreEqual(0f, Vector3.Distance(Flat(head.position), Flat(bedSpot.position)), 1e-3f, "placed on the bed afresh");
+    }
+
+    [UnityTest]
+    public IEnumerator TrackingOriginChange_InTheBedroom_KeepsTheHeadWhereItWas()
+    {
+        yield return WaitForRun();
+        yield return RunUntil(Cue("wake") + 1f);
+        Assert.AreEqual(FilmDirector.Phase.Bedroom, director.Current);
+        Vector3 before = head.position;
+        float yawBefore = WorldYaw(head);
+        director.TrackingOriginChanged();
+        ShiftTrackingOrigin(-0.3f, new Vector3(0.5f, 0f, -0.2f), 120f);
+        yield return WaitForRecalibration();
+        Assert.AreEqual(0f, Vector3.Distance(head.position, before), 1e-3f, "sitting up on the bed where it was, at its height");
+        Assert.AreEqual(0f, Mathf.DeltaAngle(yawBefore, WorldYaw(head)), 0.1f);
+        Assert.AreEqual(FilmDirector.Phase.Bedroom, director.Current);
+    }
+
     [UnityTest]
     public IEnumerator Boots_StandOnThePlankTop_AndDropWithTheRigFromTheKick()
     {

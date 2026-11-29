@@ -737,6 +737,64 @@ public class GuidedFilmTests
         yield return TheEnding(who);
     }
 
+    // ---- Tracking origin change in walk mode (headset run 2026-12-20) ----
+
+    [UnityTest]
+    public IEnumerator WalkMode_FloorSetAgainOnThePlank_KeepsSAndD_NoLift_NoEarlyFall()
+    {
+        trainee = Trainee.InsideTheLine;
+        yield return WaitForRun();
+        Assert.IsTrue(director.WalkMode, "this run is walk mode");
+        yield return RunUntil(Cue("step_on") + ActDelay + 1f);
+        Assert.Greater(placement.HeadS, 0.3f, "walked onto the plank");
+        float s = placement.HeadS, d = placement.HeadD, clock = timeline.Time;
+        director.TrackingOriginChanged();
+        // The floor 10 cm lower and a recentre, as the head sees them.
+        var turn = Quaternion.Euler(0f, -55f, 0f);
+        head.localPosition = turn * head.localPosition + new Vector3(0.4f, 0.1f, -0.7f);
+        head.localRotation = turn * head.localRotation;
+        int frames = 0;
+        while (director.Recalibrating && frames++ < FilmDirector.RecalibrateMaxFrames + 50) yield return null;
+        Assert.IsFalse(director.Recalibrating);
+        Assert.IsFalse(director.Paused, "going on");
+        Assert.AreEqual(s, placement.HeadS, 1e-3f, "still where the trainee walked along the plank");
+        Assert.AreEqual(d, placement.HeadD, 1e-3f, "and across it");
+        Assert.AreEqual(0f, placement.Lift, 1e-4f, "walk mode: no lift");
+        Assert.AreEqual(startSpot.position.y + 1.75f, head.position.y, 1e-3f, "the slab top is the real floor");
+        Assert.AreEqual(clock, timeline.Time, 0.05f, "the run goes on from where it was");
+        yield return RunUntil(Cue("one_more") - 0.5f);
+        Assert.IsFalse(director.EarlyFell, "no early fall from the change");
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
+    }
+
+    [UnityTest]
+    public IEnumerator WalkMode_OriginFallsToEyeLevel_TheEyeStaysAboveTheSlab_AndComesBackToTheRealFloor()
+    {
+        trainee = Trainee.InsideTheLine;
+        yield return WaitForRun();
+        yield return RunUntil(Cue("step_on") + ActDelay + 1f);
+        float eye = head.position.y - startSpot.position.y;
+        Assert.AreEqual(1.65f, eye, 1e-3f);
+        float s = placement.HeadS;
+        // The Stage space falls back to eye level while the floor is set again: the head reads about 0.1 m.
+        director.TrackingOriginChanged();
+        head.localPosition = new Vector3(head.localPosition.x, 0.1f, head.localPosition.z);
+        int frames = 0;
+        while (director.Recalibrating && frames++ < FilmDirector.RecalibrateMaxFrames + 50) yield return null;
+        Assert.IsFalse(director.Paused);
+        Assert.AreEqual(1.65f, head.position.y - startSpot.position.y, 1e-3f, "the eye stays where it was, not in the slab");
+        Assert.AreEqual(s, placement.HeadS, 1e-3f);
+        // The floor is set: the next change brings the real floor back, and the lift goes.
+        director.TrackingOriginChanged();
+        head.localPosition = new Vector3(head.localPosition.x, 1.70f, head.localPosition.z);
+        frames = 0;
+        while (director.Recalibrating && frames++ < FilmDirector.RecalibrateMaxFrames + 50) yield return null;
+        Assert.AreEqual(0f, placement.Lift, 1e-4f, "a standing height again: no lift");
+        Assert.AreEqual(1.70f, head.position.y - startSpot.position.y, 1e-3f, "the slab top is the real floor");
+        yield return RunUntil(Cue("one_more") - 0.5f);
+        Assert.IsFalse(director.EarlyFell);
+    }
+
     // ---- Point 2: everybody acts at once ----
 
     [UnityTest]

@@ -699,4 +699,62 @@ public class Slice2WalkTests
         Assert.AreEqual(StepOnS, guided.StepOnS, 1e-4f, "B4: `step_on` at s >= 0.3 (serialized default)");
         Assert.AreEqual(OneMoreS, guided.OneMoreS, 1e-4f, "B4: `one_more` at s >= 1.2 (serialized default)");
     }
+
+    // ---- Tracking origin change (headset run 2026-12-20; not part of the slice 2 contract) ----
+
+    static float WorldYaw(Transform t)
+    {
+        Vector3 flat = FeetStandIn.HeadYawForward(t.forward, t.up);
+        return Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+    }
+
+    [Test]
+    public void Rebase_PutsTheHeadBackInTheWorld_KeepingWalkTurnAndLift()
+    {
+        placement.AddWalk(new Vector3(0.2f, 0f, 0.5f));
+        placement.TurnAboutHead(30f);
+        placement.SetLift(0.3f);
+        Vector3 walk = placement.Walk;
+        float turned = placement.Turn;
+        int placements = placement.Placements;
+        Vector3 before = head.position;
+        float yawBefore = WorldYaw(head);
+        Vector3 oldLocal = placement.HeadLocal;
+        float oldYaw = placement.HeadLocalYaw;
+
+        // The origin moves: the floor 20 cm higher (the head 20 cm lower in tracking space) and a recentre.
+        var turn = Quaternion.Euler(0f, 80f, 0f);
+        head.localPosition = turn * head.localPosition + new Vector3(0.5f, -0.2f, 0.3f);
+        head.localRotation = turn * head.localRotation;
+        placement.Rebase(oldLocal, oldYaw, false);
+        Assert.AreEqual(before.x, head.position.x, Exact);
+        Assert.AreEqual(before.z, head.position.z, Exact);
+        Assert.AreEqual(0f, Mathf.DeltaAngle(yawBefore, WorldYaw(head)), 0.1f, "the same heading in the world");
+        Assert.AreEqual(startSpot.position.y + 0.3f + EyeHeight - 0.2f, head.position.y, Exact, "the floor kept: the new height plus the lift");
+        Assert.AreEqual(walk, placement.Walk, "walk kept");
+        Assert.AreEqual(turned, placement.Turn, 1e-4f, "turn kept");
+        Assert.AreEqual(0.3f, placement.Lift, 1e-4f, "lift kept (the director sets it again)");
+        Assert.AreEqual(placements + 1, placement.Placements, "a re-placement");
+
+        // keepHeight: back at the old height too (the bedroom).
+        before = head.position;
+        oldLocal = placement.HeadLocal;
+        oldYaw = placement.HeadLocalYaw;
+        head.localPosition += new Vector3(-0.3f, 0.25f, 0.1f);
+        placement.Rebase(oldLocal, oldYaw, true);
+        Assert.AreEqual(0f, Vector3.Distance(before, head.position), Exact);
+    }
+
+    [Test]
+    public void LiftAfterOriginChange_FilmAsAtTheStart_WalkKeepsTheEyeWhenTheOriginIsNotOnTheFloor()
+    {
+        var s = settings;
+        Assert.AreEqual(0f, FilmDirector.LiftAfterOriginChange(s, false, 1.72f, 1.65f), 1e-4f, "film, standing: none");
+        Assert.AreEqual(1.65f - 1.20f, FilmDirector.LiftAfterOriginChange(s, false, 1.20f, 1.65f), 1e-4f, "film, seated: to the standing eye");
+        Assert.AreEqual(1.65f - 0.05f, FilmDirector.LiftAfterOriginChange(s, false, 0.05f, 1.65f), 1e-4f, "film, origin at eye level: to the standing eye");
+        Assert.AreEqual(0f, FilmDirector.LiftAfterOriginChange(s, true, 1.58f, 1.70f), 1e-4f, "walk, a standing height: the real floor");
+        Assert.AreEqual(1.70f - 0.1f, FilmDirector.LiftAfterOriginChange(s, true, 0.1f, 1.70f), 1e-4f, "walk, origin at eye level: the eye stays");
+        Assert.AreEqual(1.70f - 3.4f, FilmDirector.LiftAfterOriginChange(s, true, 3.4f, 1.70f), 1e-4f, "walk, origin far below: the eye stays");
+        Assert.AreEqual(1.65f - 0.1f, FilmDirector.LiftAfterOriginChange(s, true, 0.1f, 0.2f), 1e-4f, "walk, no standing eye before either: the standing eye");
+    }
 }
