@@ -74,7 +74,7 @@ public static class BodyProbe
         Render(new Vector3(0f, EyeHeight, -0.6f), Quaternion.Euler(30f, 0f, 0f), 64, 64);
 
         csv = new StringBuilder("seg,t,head_x,head_y,head_z,pitch,yaw,hip_x,hip_z,body_yaw,left_x,left_z,right_x,right_z,left_local_x,right_local_x," +
-                                "stepping,leg_left,leg_right,boot_left_y,boot_right_y\n");
+                                "stepping,leg_left,leg_right,boot_left_y,boot_right_y," + GaitHeader + "\n");
         string only = null;
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-probeOnly") only = args[i + 1];
         if (only == null || only.Contains("gait"))
@@ -260,6 +260,62 @@ public static class BodyProbe
                 return Sway(p, t, t > 3.5f && t < 4.85f ? 0.5f : 0f);
             }
         };
+        // A real gait (user verdict 2026-12-20): set off over 0.6 s, 0.6 m/s for 3.5 s, slow down over 0.6 s and stand; the
+        // head bobs 2.4 cm (peak to peak) once per step of 0.35 m, lowest at each heel strike (every 0.35 m travelled),
+        // and sways 2 cm to the stance side once per stride. Steps are the bob's minima.
+        Vector3 plankStart = new Vector3(0f, EyeHeight, 0.2f);
+        yield return new Segment { name = "walk_real", seconds = 7.5f, pose = t => Gait(plankStart, 0f, 1f, 50f, t, 0.5f, 0.6f, 3.5f, 0.6f, 0.35f) };
+        // The same looking almost straight down at the boots (75 degrees), slower (0.4 m/s, 0.3 m steps).
+        yield return new Segment { name = "lookdown", seconds = 7f, pose = t => Gait(plankStart, 0f, 1f, 75f, t, 0.5f, 0.4f, 3.5f, 0.6f, 0.30f) };
+        // Walking backwards 1 m on the slab at 0.35 m/s (0.3 m steps), looking 45 degrees down.
+        yield return new Segment { name = "backward", seconds = 6.5f, pose = t => Gait(new Vector3(0f, EyeHeight, -0.7f), 0f, -1f, 45f, t, 0.5f, 0.35f, 2.2f, 0.6f, 0.30f) };
+        // A fast turn: the trainee turns 180 degrees in 0.8 s, holds 2.2 s, and turns back as fast (on the slab, 40 degrees
+        // down), the eyes swinging round the body's axis 0.12 m behind them.
+        yield return new Segment
+        {
+            name = "turn180", seconds = 6.5f,
+            pose = t =>
+            {
+                float yaw = 180f * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.5f) / 0.8f)) - 180f * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 3.5f) / 0.8f));
+                Vector3 axis = spot - new Vector3(0f, 0f, 0.12f);
+                return new HeadPose { eye = axis + Quaternion.Euler(0f, yaw, 0f) * new Vector3(0f, 0f, 0.12f), pitch = 40f, yaw = yaw };
+            }
+        };
+    }
+
+    /// <summary>
+    /// A head walking from `start` along its yaw (`way` 1 forward, -1 backwards): still for `wait` s, speed easing up to
+    /// `speed` over `ramp` s, held for `cruise` s, easing down over `ramp` s. The level eye bobs 1.2 cm about its height,
+    /// lowest at each multiple of `stepLength` travelled (heel strike), scaled by the speed; it sways 2 cm sideways once per
+    /// two steps, toward the stance foot.
+    /// </summary>
+    static HeadPose Gait(Vector3 start, float yaw, float way, float pitch, float t, float wait, float speed, float cruise, float ramp, float stepLength)
+    {
+        float d = GaitDistance(t - wait, speed, ramp, cruise);
+        float v = GaitSpeed(t - wait, speed, ramp, cruise) / speed;
+        Quaternion level = Quaternion.Euler(0f, yaw, 0f);
+        float phase = 2f * Mathf.PI * d / stepLength;
+        Vector3 eye = start + level * new Vector3(0.02f * v * Mathf.Sin(phase * 0.5f), -0.012f * v * Mathf.Cos(phase), way * d);
+        return new HeadPose { eye = eye, pitch = pitch, yaw = yaw + 2f * v * Mathf.Sin(phase * 0.5f + 0.6f), roll = 1.5f * v * Mathf.Sin(phase * 0.5f + 1.2f) };
+    }
+
+    static float GaitSpeed(float t, float vmax, float ramp, float cruise)
+    {
+        if (t <= 0f) return 0f;
+        if (t < ramp) return vmax * 0.5f * (1f - Mathf.Cos(Mathf.PI * t / ramp));
+        if (t < ramp + cruise) return vmax;
+        float u = t - ramp - cruise;
+        return u < ramp ? vmax * 0.5f * (1f + Mathf.Cos(Mathf.PI * u / ramp)) : 0f;
+    }
+
+    static float GaitDistance(float t, float vmax, float ramp, float cruise)
+    {
+        if (t <= 0f) return 0f;
+        float rampDistance = vmax * ramp * 0.5f;
+        if (t < ramp) return vmax * (t * 0.5f - ramp / (2f * Mathf.PI) * Mathf.Sin(Mathf.PI * t / ramp));
+        if (t < ramp + cruise) return rampDistance + vmax * (t - ramp);
+        float u = Mathf.Min(t - ramp - cruise, ramp);
+        return rampDistance + vmax * cruise + vmax * (u * 0.5f + ramp / (2f * Mathf.PI) * Mathf.Sin(Mathf.PI * u / ramp));
     }
 
     /// <summary>
@@ -350,9 +406,11 @@ public static class BodyProbe
         var side = new List<Texture2D>();
         var front = new List<Texture2D>();
         var fp = new List<Texture2D>();
+        var fpHead = new List<Texture2D>();
         // Settle standing at the first pose for 1.5 s (no shots).
         var first = seg.pose(0f);
         for (int i = 0; i < 108; i++) Step(first, 0f);
+        ResetGait();
         Transform legLeft = feet.transform.Find("LegLeft"), legRight = feet.transform.Find("LegRight");
         var c = CultureInfo.InvariantCulture;
         for (int i = 0; i < frames; i++)
@@ -370,7 +428,7 @@ public static class BodyProbe
                 r.x.ToString("0.000", c), r.z.ToString("0.000", c), feet.transform.InverseTransformPoint(l).x.ToString("0.000", c),
                 feet.transform.InverseTransformPoint(r).x.ToString("0.000", c), feet.SteppingFoot,
                 (legLeft != null ? legLeft.localScale.y : 0f).ToString("0.000", c), (legRight != null ? legRight.localScale.y : 0f).ToString("0.000", c),
-                l.y.ToString("0.000", c), r.y.ToString("0.000", c))).Append('\n');
+                l.y.ToString("0.000", c), r.y.ToString("0.000", c), GaitCsv(p))).Append('\n');
             if (shots.Contains(i))
             {
                 // World-fixed views centred on the hips: the side from +x looking along -x, the front from ahead looking back.
@@ -382,11 +440,100 @@ public static class BodyProbe
             {
                 Quaternion look = Quaternion.Euler(60f, p.yaw, 0f);
                 fp.Add(Render3rd(head.position, look, FrameW, FrameH, 90f, $"{seg.name} {t:0.0}s eye 60 down"));
+                fpHead.Add(Render3rd(head.position, head.rotation, FrameW, FrameH, 96f, $"{seg.name} {t:0.0}s eye where the head looks", EyeNear));
             }
         }
         SaveStrip(side, $"{seg.name}_side");
         SaveStrip(front, $"{seg.name}_front");
         SaveStrip(fp, $"{seg.name}_eye60");
+        SaveStrip(fpHead, $"{seg.name}_eyehead");
+    }
+
+    // ---- Gait metrics (user headset verdict 2026-12-20: stick legs, boots lagging, wrong step rhythm, torso in view) ----
+
+    const string GaitHeader = "neck_y,travel_speed,travel_x,travel_z,hip_neck_along,boot_mid_along,rear_trail,front_lead,torso_ahead,torso_vis60,torso_vis_head,knee_left,knee_right,bob_locked,bob_low";
+    static Vector3 lastNeckFlat, travel;
+    static bool gaitStarted;
+    static List<(Transform t, Vector3[] v)> torsoMeshes;
+
+    static void ResetGait() { gaitStarted = false; travel = Vector3.zero; }
+
+    /// <summary>The torso's and the hips' mesh vertices (read once; the editor reads meshes not marked readable).</summary>
+    static List<(Transform t, Vector3[] v)> TorsoMeshes()
+    {
+        if (torsoMeshes != null) return torsoMeshes;
+        torsoMeshes = new List<(Transform, Vector3[])>();
+        foreach (var name in new[] { "Torso", "Hips" })
+        {
+            var part = feet.transform.Find(name);
+            var mesh = part != null ? part.GetComponent<MeshFilter>()?.sharedMesh : null;
+            if (mesh != null) torsoMeshes.Add((part, mesh.vertices));
+        }
+        return torsoMeshes;
+    }
+
+    /// <summary>Vertices of the torso and the hips inside a view (vertical fov, aspect w/h), from the eye.</summary>
+    static int InView(Vector3 eye, Quaternion look, float vfov, float aspect)
+    {
+        float ty = Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad), tx = ty * aspect;
+        Quaternion inv = Quaternion.Inverse(look);
+        int n = 0;
+        foreach (var (t, verts) in TorsoMeshes())
+        {
+            var m = t.localToWorldMatrix;
+            foreach (var v in verts)
+            {
+                Vector3 q = inv * (m.MultiplyPoint3x4(v) - eye);
+                if (q.z > EyeNear && Mathf.Abs(q.y) < q.z * ty && Mathf.Abs(q.x) < q.z * tx) n++;
+            }
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Per frame: the level eye's height (the neck's, a nod left out: the bob), the head's travel (smoothed 0.25 s), the hips
+    /// against the point under the neck along the head's level heading, the boots against the hips along the travel (their
+    /// middle, the rear one, the front one), how far the torso's or hips' foremost vertex is ahead of the eye along the head's
+    /// level heading, how many torso and hips vertices the eye sees looking 60 degrees down (the probe's eye frames) and
+    /// looking where the head looks (Quest 2's field, about 96 x 96 degrees), and each knee's bend, degrees.
+    /// </summary>
+    static string GaitCsv(HeadPose p)
+    {
+        var c = CultureInfo.InvariantCulture;
+        Vector3 neck = head.position - head.forward * FeetStandIn.NeckToEyeForward - head.up * FeetStandIn.NeckToEyeUp;
+        Vector3 neckFlat = new Vector3(neck.x, 0f, neck.z);
+        if (!gaitStarted) { lastNeckFlat = neckFlat; gaitStarted = true; }
+        travel = Vector3.Lerp(travel, (neckFlat - lastNeckFlat) / Dt, 1f - Mathf.Exp(-Dt / 0.25f));
+        lastNeckFlat = neckFlat;
+        Vector3 heading = FeetStandIn.HeadYawForward(head.forward, head.up);
+        float speed = travel.magnitude;
+        Vector3 way = speed > 0.05f ? travel / speed : heading;
+        Vector3 hip = feet.transform.position;
+        hip.y = 0f;
+        float hipNeck = Vector3.Dot(hip - neckFlat, heading);
+        Vector3 l = feet.LeftBoot.position, r = feet.RightBoot.position;
+        l.y = r.y = 0f;
+        float la = Vector3.Dot(l - hip, way), ra = Vector3.Dot(r - hip, way);
+        float ahead = float.MinValue;
+        foreach (var (t, verts) in TorsoMeshes())
+        {
+            var m = t.localToWorldMatrix;
+            foreach (var v in verts) ahead = Mathf.Max(ahead, Vector3.Dot(m.MultiplyPoint3x4(v) - head.position, heading));
+        }
+        int vis60 = InView(head.position, Quaternion.Euler(60f, p.yaw, 0f), 90f, (float)FrameW / FrameH);
+        int visHead = InView(head.position, head.rotation, 96f, 1f);
+        return string.Join(",", neck.y.ToString("0.0000", c), speed.ToString("0.000", c), way.x.ToString("0.000", c), way.z.ToString("0.000", c),
+            hipNeck.ToString("0.000", c), ((la + ra) * 0.5f).ToString("0.000", c), Mathf.Min(la, ra).ToString("0.000", c),
+            Mathf.Max(la, ra).ToString("0.000", c), ahead.ToString("0.000", c), vis60, visHead,
+            KneeBend("Left").ToString("0.0", c), KneeBend("Right").ToString("0.0", c), feet.BobLocked ? 1 : 0,
+            (feet.LastBobLow - feet.GaitClock).ToString("0.000", c));
+    }
+
+    /// <summary>A knee's bend, degrees (0: the leg straight; the shin and thigh bones' up axes), 0 without knee bones.</summary>
+    static float KneeBend(string side)
+    {
+        Transform shin = feet.transform.Find("Leg" + side + "Shin"), thigh = feet.transform.Find("Leg" + side + "Thigh");
+        return shin != null && thigh != null ? Vector3.Angle(shin.up, thigh.up) : 0f;
     }
 
     // ---- Wrist ----
