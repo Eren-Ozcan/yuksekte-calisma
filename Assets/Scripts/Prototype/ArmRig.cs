@@ -57,6 +57,8 @@ public class ArmRig : MonoBehaviour
     readonly Quaternion[] glove = { Quaternion.identity, Quaternion.identity };
     readonly float[] rollDelta = new float[2];
     readonly float[] boneScale = { 1f, 1f };
+    readonly Vector3[] wristAt = new Vector3[2];
+    readonly float[] turned = new float[2], elbowAngle = new float[2];
 
     /// <summary>The arm on this side shows (its glove shows).</summary>
     public bool Shown(bool right) => shown[right ? 1 : 0];
@@ -65,6 +67,8 @@ public class ArmRig : MonoBehaviour
     public Vector3 End(bool right) => end[right ? 1 : 0];
     /// <summary>The glove's SleeveEnd this frame: SleeveEndBack behind the wrist along the forearm (the cuff's line).</summary>
     public Vector3 Target(bool right) => target[right ? 1 : 0];
+    /// <summary>The last pose's turn of the elbow from the swivel and the hand's roll on this side, degrees (SolveHand).</summary>
+    public float Turn(bool right) => turned[right ? 1 : 0];
     public Transform UpperArm(bool right) { Find(); return right ? upperRight : upperLeft; }
     public Transform Forearm(bool right) { Find(); return right ? foreRight : foreLeft; }
 
@@ -86,7 +90,7 @@ public class ArmRig : MonoBehaviour
         {
             bool right = i == 1;
             Transform upper = right ? upperRight : upperLeft, fore = right ? foreRight : foreLeft;
-            Vector3 lastTarget = target[i], lastElbow = elbow[i];
+            Vector3 lastWrist = wristAt[i], lastElbow = elbow[i];
             Vector3 wrist = default;
             bool show = hands != null && body != null && hands.TryGetWrist(right, out wrist, out glove[i]);
             bool wasShown = shown[i];
@@ -103,8 +107,12 @@ public class ArmRig : MonoBehaviour
             Vector3? eye = body.Head != null ? body.Head.position : (Vector3?)null;
             Vector3 eyeSide = body.Head != null ? body.Head.right * EyeHalfSpacing : Vector3.zero;
             float scale = boneScale[i];
+            // A hand that jumped (HandJump, below) is solved afresh: the elbow does not swing over from where it was.
+            float handMove = Vector3.Distance(wrist, lastWrist);
+            wristAt[i] = wrist;
+            bool steady = wasShown && handMove < HandJump;
             SolveHand(shoulder, wrist, glove[i], body.transform, right, c, ref rollDelta[i], ref scale, dt,
-                      out root[i], out elbow[i], out end[i], wasShown, eye, eyeSide);
+                      out root[i], out elbow[i], out end[i], ref elbowAngle[i], out turned[i], steady, eye, eyeSide);
             boneScale[i] = scale;
             // The cuff runs from the sleeve's hem to the wrist (the forearm's line, or close to it where the eye clearance
             // moved the hem), and the glove's SleeveEnd is SleeveEndBack behind the wrist along it.
@@ -112,9 +120,11 @@ public class ArmRig : MonoBehaviour
             target[i] = wrist - cuffDir * ControllerHands.SleeveEndBack;
             // A hand moving smoothly never throws the elbow: it moves at most ElbowStep a frame, or a little more than the
             // hand (a hand turning past the wrist's limits swung the elbow up to 8.7 cm in one frame, 2026-12-17). A hand
-            // that jumps (a re-placement, a tracking pop) is followed at once.
-            float handMove = Vector3.Distance(target[i], lastTarget);
-            if (wasShown && handMove < HandJump)
+            // that jumps (a re-placement, a tracking pop) is followed at once. The hand's move is the wrist's: the glove's
+            // SleeveEnd swings with the cuff onto the newly solved forearm, so an elbow flipping round the arm moved it
+            // over HandJump and let the flip through in one frame (2026-12-20, the hand passing over the shoulder: the
+            // elbow moved 4 cm a frame, 125 degrees round the arm in four frames).
+            if (steady)
             {
                 float upperLength = Vector3.Distance(root[i], elbow[i]);
                 Vector3 elbowAt = lastElbow + Vector3.ClampMagnitude(elbow[i] - lastElbow, Mathf.Max(ElbowStep, 1.5f * handMove));
@@ -317,12 +327,28 @@ public class ArmRig : MonoBehaviour
     // VRArmIK ElbowCorrectionSettings: near the shoulder (hand low and close) the elbow goes to a fixed back-down-out side.
     const float NearStartDistance = 0.5f, NearStartBelowY = 0.1f, NearWeight = 2f;
     static readonly Vector3 NearElbow = new Vector3(0.3f, -1f, -2f);
+    // The correction fades out for an arm within asin(NearFadeFrom) (44 degrees) of NearElbow's line and is gone within
+    // asin(NearFadeTo) (17 degrees): the sine of the angle between the arm and that line.
+    const float NearFadeFrom = 0.7f, NearFadeTo = 0.3f;
     // VRArmIK HandSettings (rotateElbowWithHandRight): the hand's roll turns the elbow by -0.3 of it, to the power 1.5,
     // eased over 0.08 s. Neutral roll: the back of the hand turned RollNeutral degrees up from straight out.
     const float RollFactor = -0.3f, RollPow = 1.5f, RollDelay = 0.08f, RollNeutral = 30f;
     // A wrist past its limits: the elbow turns at most WristFix degrees from the swivel, in WristFixStep steps; a turn of
     // t degrees costs t^2 / WristFixCost, a degree past the wrist's limits WristOverCost per degree squared.
     const float WristFix = 150f, WristFixStep = 2.5f, WristFixCost = 40f, WristOverCost = 12f;
+    // Where the elbow may be about the arm, degrees from "up" (ArmUp) towards the outside: ElbowLow to ElbowHigh, so
+    // never on the inner side between up and the body (the arc of 60 degrees centred 85 degrees inwards of "up"), and
+    // it moves along that range by at most TurnStep a frame (ArmRig.Pose, 72 Hz: 1080 degrees a second). The best
+    // elbow can leap: a wrist bent past its limits has two good elbows about half a turn apart, and as the hand turned
+    // on, the best one went from one end of the window to the other (300 degrees) the short way round the arm, so the
+    // elbow kept going the same way: a hand twirled about the arm turned the elbow a full turn per turn
+    // (Slice3BodyTests.Arms_TheElbowNeverSpinsRoundTheArm..., 2026-12-20; the rate limit on the elbow's position only
+    // spread each leap over a few frames). Kept on a range shorter than a turn, it swings back instead, and with "up"
+    // never turning a full turn for a hand that circles within reach (ArmUp) it cannot go round the arm.
+    const float ElbowLow = -55f, ElbowHigh = 245f, TurnStep = 15f;
+
+    /// <summary>The angle about the arm (degrees from "up" towards the outside) brought into ElbowLow to ElbowLow + 360.</summary>
+    static float InElbowRange(float angle) => ElbowLow + Mathf.Repeat(angle - ElbowLow, 360f);
     // Any bend of the wrist costs b^2 / WristEaseCost (degrees): a light pull towards a straight wrist, far weaker than
     // the swivel's own pull, so a turning hand does not swing the elbow round.
     const float WristEaseCost = 30f;
@@ -353,6 +379,60 @@ public class ArmRig : MonoBehaviour
         if (angle < soft) angle = SwivelMin + SwivelSoft * Mathf.Exp((angle - soft) / SwivelSoft);
         return Mathf.Min(angle, SwivelMax);
     }
+
+    // ---- "Up" about the arm (user, headset run 2026-12-20: "an elbow can do a 360") ----
+    // The elbow's turn (and the hand's roll) is counted about the shoulder-wrist line from a direction square to it. Until
+    // 2026-12-20 that was up + 0.25 forward made square to the arm, which has no direction when the arm points along it:
+    // a hand overhead, a little in front of the shoulder (14 degrees from straight up), and its opposite, hanging a
+    // little behind. Circling the hand round that line overhead (3 or 8 cm circles at 0.42 m) turned "up" a full turn
+    // per circle and the elbow with it (Slice3BodyTests.Arms_TheElbowNeverSpinsRoundTheArm...). Every such field of
+    // directions square to the arm has somewhere it is undefined (two points, or one), so the direction counted from
+    // now leans back as the arm rises (ArmUp) and forward as it hangs back, which puts both points where no arm goes:
+    // up and back, 37.5 degrees behind straight up, and back, 7.5 degrees above the horizontal (UpPoleHigh, UpPoleLow,
+    // in the body's middle plane; an arm pointing back is out of reach from about 60 degrees behind hanging down). For an arm from 26 degrees in front of hanging straight down to 36 degrees above
+    // horizontal, or out to the side, it is the old one exactly, so the tuned swivel (SwivelAngle) reads the same there.
+
+    /// <summary>The old "up" about the arm (up + 0.25 forward), degrees from forward towards up in the body's middle plane.</summary>
+    static readonly float UpBase = Mathf.Atan2(1f, 0.25f) * Mathf.Rad2Deg;
+    // Where the arm's elevation (degrees from forward towards up, in the middle plane) starts to tilt "up" back (UpRiseFrom)
+    // and forward (UpDropFrom), and the arc behind the shoulder where "up" swings round (UpArcFrom to UpArcFrom + UpArc,
+    // straight back).
+    const float UpRiseFrom = 36f, UpDropFrom = -64f, UpArcFrom = 120f, UpArc = 60f;
+
+    /// <summary>Where "up" about the arm is undefined: arm elevations (degrees from forward towards up) in the body's
+    /// middle plane, both out of reach (behind the head, and behind the back near shoulder height).</summary>
+    public const float UpPoleHigh = 127.5f, UpPoleLow = 172.5f;
+
+    /// <summary>
+    /// The direction the elbow's turn about the arm is counted from, before it is made square to the arm (unit, in the
+    /// body's middle plane), for an arm along `axis` (unit): up + 0.25 forward, as before, for an arm in front between
+    /// 26 degrees ahead of hanging straight down and 36 degrees above horizontal, or reaching out to the side; for an arm
+    /// raised higher it stays 30 degrees above it (so behind straight up for an arm straight up), for an arm hanging
+    /// further back 30 degrees short of half a turn ahead of it; behind the shoulder, out of reach, it swings from the one
+    /// to the other. Public for tests.
+    /// </summary>
+    public static Vector3 ArmUp(Vector3 axis, Vector3 up, Vector3 forward)
+    {
+        float y = Vector3.Dot(axis, up), z = Vector3.Dot(axis, forward);
+        float inPlane = Mathf.Sqrt(y * y + z * z);
+        float elevation = Mathf.Atan2(y, z) * Mathf.Rad2Deg;
+        if (elevation < UpArcFrom + UpArc - 360f) elevation += 360f;
+        float angle;
+        if (elevation <= UpArcFrom) angle = UpBase + Ramp(elevation - UpRiseFrom) - Ramp(UpDropFrom - elevation);
+        else
+        {
+            // Across the arc: from 30 degrees above the arm at its start to 30 short of half a turn ahead at its end.
+            float from = UpBase + Ramp(UpArcFrom - UpRiseFrom), to = UpBase - Ramp(UpDropFrom - (UpArcFrom + UpArc - 360f));
+            angle = Mathf.Lerp(from, to, (elevation - UpArcFrom) / UpArc);
+        }
+        // An arm out to the side (little of it in the middle plane) keeps the old direction: the elevation means little there.
+        angle = UpBase + Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.6f, 0.9f, inPlane)) * (angle - UpBase);
+        float r = angle * Mathf.Deg2Rad;
+        return forward * Mathf.Cos(r) + up * Mathf.Sin(r);
+    }
+
+    /// <summary>0 below 0, then easing in over 20 degrees to x - 10: a smooth max(0, x).</summary>
+    static float Ramp(float x) => x <= 0f ? 0f : x < 20f ? x * x / 40f : x - 10f;
 
     // ---- A hand raised at the face (user feedback 2026-12-20: hands up near the face, "the wrists look broken") ----
     // VRArmIK drops the elbow for a high hand only once it is nearer the shoulder than 0.6 of the arm (zWeightTop), but
@@ -401,6 +481,32 @@ public class ArmRig : MonoBehaviour
         bool rightArm, PrototypeSettings c, ref float rollDelta, ref float boneScale, float dt, out Vector3 rootPoint,
         out Vector3 elbowPoint, out Vector3 endPoint, bool continuous = true, Vector3? eye = null, Vector3 eyeSide = default)
     {
+        float angle = 0f;
+        Solve(shoulder, wrist, gloveRotation, body, rightArm, c, ref rollDelta, ref boneScale, dt, out rootPoint,
+              out elbowPoint, out endPoint, ref angle, out _, false, continuous, eye, eyeSide);
+    }
+
+    /// <summary>
+    /// As above, with the elbow's place about the arm kept from frame to frame: `angle` is last frame's in and this
+    /// frame's out, degrees from "up" (ArmUp) towards the outside, within ElbowLow to ElbowHigh; while `continuous` it
+    /// moves along that range at most TurnStep a frame towards the best elbow, so it never leaps round the arm (see
+    /// TurnStep); ArmRig.Pose keeps it per arm. `turn` is how far it is from the swivel and the hand's roll (eased wrist,
+    /// clear eyes), degrees, 0 past the reach limit. Public for tests.
+    /// </summary>
+    public static void SolveHand(Vector3 shoulder, Vector3 wrist, Quaternion gloveRotation, Transform body,
+        bool rightArm, PrototypeSettings c, ref float rollDelta, ref float boneScale, float dt, out Vector3 rootPoint,
+        out Vector3 elbowPoint, out Vector3 endPoint, ref float angle, out float turn, bool continuous = true,
+        Vector3? eye = null, Vector3 eyeSide = default) =>
+        Solve(shoulder, wrist, gloveRotation, body, rightArm, c, ref rollDelta, ref boneScale, dt, out rootPoint,
+              out elbowPoint, out endPoint, ref angle, out turn, continuous, continuous, eye, eyeSide);
+
+    static void Solve(Vector3 shoulder, Vector3 wrist, Quaternion gloveRotation, Transform body,
+        bool rightArm, PrototypeSettings c, ref float rollDelta, ref float boneScale, float dt, out Vector3 rootPoint,
+        out Vector3 elbowPoint, out Vector3 endPoint, ref float angle, out float turn, bool keepAngle, bool continuous,
+        Vector3? eye, Vector3 eyeSide)
+    {
+        float lastAngle = Mathf.Clamp(angle, ElbowLow, ElbowHigh);
+        turn = 0f;
         float side = rightArm ? 1f : -1f;
         Vector3 right = body.right, up = body.up, forward = body.forward;
         float upper = c.armUpper, fore = c.armFore, cuffBack = ControllerHands.SleeveEndBack;
@@ -454,8 +560,9 @@ public class ArmRig : MonoBehaviour
         float h = Mathf.Sqrt(Mathf.Max(su * su - x * x, 0f));
         Vector3 centre = rootPoint + axis * x;
 
-        // "Up" about the arm: the body's up, leaning forward a little so a hanging arm has one too (it becomes "forward").
-        Vector3 reference = Vector3.ProjectOnPlane(up + forward * 0.25f, axis);
+        // "Up" about the arm (ArmUp): the body's up leaning forward a little, so a hanging arm has one too (it becomes
+        // "forward"), tilting back for an arm raised high, so it is never along a reachable arm.
+        Vector3 reference = Vector3.ProjectOnPlane(ArmUp(axis, up, forward), axis);
         if (reference.sqrMagnitude < 1e-6f) reference = Vector3.ProjectOnPlane(-forward, axis);
         reference.Normalize();
         Vector3 outward = side * Vector3.Cross(reference, axis);
@@ -469,12 +576,20 @@ public class ArmRig : MonoBehaviour
                            Mathf.Clamp01((NearStartBelowY - local.y) / NearStartBelowY);
         if (nearWeight > 0f)
         {
-            Vector3 fixedElbow = right * (side * NearElbow.x) + up * NearElbow.y + forward * NearElbow.z;
+            Vector3 fixedElbow = (right * (side * NearElbow.x) + up * NearElbow.y + forward * NearElbow.z).normalized;
             Vector3 onCircle = Vector3.ProjectOnPlane(fixedElbow, axis);
-            if (onCircle.sqrMagnitude > 1e-6f)
+            // An arm along the fixed elbow's own line leaves it no side of the arm to be on: its side turns a full turn as
+            // the hand circles that line (behind and low; the elbow went round with every circle, 2026-12-20). Within
+            // NearFadeFrom of that line the correction fades out, so the elbow keeps to the swivel there.
+            nearWeight *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(NearFadeTo, NearFadeFrom, onCircle.magnitude));
+            if (nearWeight > 0f)
             {
-                float fixedAngle = Mathf.Atan2(Vector3.Dot(onCircle, outward), Vector3.Dot(onCircle, reference)) * Mathf.Rad2Deg;
-                swivel = Mathf.LerpAngle(swivel, fixedAngle, nearWeight);
+                // Blended as directions on the elbow's circle, not as angles: two angles half a turn apart have no
+                // shorter way between them, and the blend of the two flipped sides as the hand moved.
+                float a = swivel * Mathf.Deg2Rad;
+                Vector3 blend = (reference * Mathf.Cos(a) + outward * Mathf.Sin(a)) * (1f - nearWeight) + onCircle.normalized * nearWeight;
+                if (blend.sqrMagnitude > 1e-8f)
+                    swivel = Mathf.Atan2(Vector3.Dot(blend, outward), Vector3.Dot(blend, reference)) * Mathf.Rad2Deg;
             }
         }
 
@@ -491,14 +606,16 @@ public class ArmRig : MonoBehaviour
         }
         rollDelta = continuous ? Mathf.LerpAngle(rollDelta, wanted, Mathf.Clamp01(dt / RollDelay)) : wanted;
         float baseAngle = swivel + rollDelta;
-        float best = baseAngle, bestCost = float.MaxValue;
-        for (float turn = -WristFix; turn <= WristFix + 1e-3f; turn += WristFixStep)
+        float best = float.NaN, bestCost = float.MaxValue;
+        for (float tried = -WristFix; tried <= WristFix + 1e-3f; tried += WristFixStep)
         {
-            float a = (baseAngle + turn) * Mathf.Deg2Rad;
+            float at = InElbowRange(baseAngle + tried);
+            if (at > ElbowHigh) continue;   // the inner side of the arm, between up and the body
+            float a = at * Mathf.Deg2Rad;
             Vector3 e = centre + (reference * Mathf.Cos(a) + outward * Mathf.Sin(a)) * h;
             Vector2 bend = WristBend(reachTo - e, gloveRotation);
             float flexOver = Mathf.Max(0f, Mathf.Abs(bend.x) - c.armWristFlex), sideOver = Mathf.Max(0f, Mathf.Abs(bend.y) - c.armWristSide);
-            float cost = turn * turn / WristFixCost + (bend.x * bend.x + bend.y * bend.y) / WristEaseCost +
+            float cost = tried * tried / WristFixCost + (bend.x * bend.x + bend.y * bend.y) / WristEaseCost +
                          WristOverCost * (flexOver * flexOver + sideOver * sideOver);
             if (eye.HasValue)
             {
@@ -514,9 +631,13 @@ public class ArmRig : MonoBehaviour
                     cost += EyeChoiceCost * over * over;
                 }
             }
-            if (cost < bestCost) { bestCost = cost; best = baseAngle + turn; }
+            if (cost < bestCost) { bestCost = cost; best = at; }
         }
-        float chosen = best * Mathf.Deg2Rad;
+        if (float.IsNaN(best)) best = Mathf.Clamp(InElbowRange(baseAngle), ElbowLow, ElbowHigh);
+        // Towards the best elbow by at most TurnStep a frame, along the range (never across its inner side).
+        angle = keepAngle ? lastAngle + Mathf.Clamp(best - lastAngle, -TurnStep, TurnStep) : best;
+        turn = Mathf.DeltaAngle(baseAngle, angle);
+        float chosen = angle * Mathf.Deg2Rad;
         elbowPoint = centre + (reference * Mathf.Cos(chosen) + outward * Mathf.Sin(chosen)) * h;
         Vector3 forearm = reachTo - elbowPoint;
         endPoint = elbowPoint + (forearm.sqrMagnitude > 1e-10f ? forearm.normalized : axis) * fore * boneScale;

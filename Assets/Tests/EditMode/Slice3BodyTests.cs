@@ -7,8 +7,11 @@
 // around the real components (gloves instantiated from the FBX, so the empties are the art's). Expected values are the
 // contract's numbers written out here.
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -402,6 +405,7 @@ public class Slice3BodyTests
             Assert.LessOrEqual(Mathf.Abs(wrist.x), settings.armWristFlex + 2f, $"{which}: wrist flexion {wrist.x:0} degrees");
             Assert.LessOrEqual(Mathf.Abs(wrist.y), settings.armWristSide + SoftWristOver, $"{which}: wrist side bend {wrist.y:0} degrees");
             float gap = CuffGap(hands, right, arms.End(right));
+            Debug.Log($"[Slice3Body] follow the hand: {which}: wrist flex {wrist.x:0}, side {wrist.y:0}, the elbow turned {arms.Turn(right):0} degrees for the wrist");
             Assert.Less(gap, 0.002f, $"{which}: the sleeve meets the glove ({gap * 100f:0.0} cm off)");
             Assert.LessOrEqual(Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)), settings.armShoulderReach + 1e-3f,
                 $"{which}: the shoulder gives way at most armShoulderReach");
@@ -467,7 +471,7 @@ public class Slice3BodyTests
                 float kink = HemKink(hands, arms, right);
                 Debug.Log($"[Slice3Body] face: {which}: forearm rises {rise:0} degrees, elbow {outward * 100f:0.0} cm outside the wrist, " +
                           $"wrist bend {bend:0} degrees (flex {arms.Wrist(right).x:0}, side {arms.Wrist(right).y:0}), hem kink {kink:0.0} degrees, " +
-                          $"face weight {ArmRig.FaceWeight(FaceLocal(feet, right, wrist)):0.00}, shoulder moved {Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)) * 100f:0.0} cm");
+                          $"face weight {ArmRig.FaceWeight(FaceLocal(feet, right, wrist)):0.00}, turned {arms.Turn(right):0} degrees, shoulder moved {Vector3.Distance(arms.Root(right), feet.ShoulderPoint(right)) * 100f:0.0} cm");
                 Assert.Greater(rise, minRise, $"{which}: the forearm rises {rise:0} degrees (the elbow under the hand)");
                 Assert.Less(outward, FaceElbowOut, $"{which}: the elbow {outward * 100f:0.0} cm outside the wrist");
                 Assert.Less(bend, maxBend, $"{which}: the wrist bends {bend:0} degrees");
@@ -746,6 +750,467 @@ public class Slice3BodyTests
         Debug.Log($"[Slice3Body] elbow: largest move in one frame {worst * 100f:0.00} cm ({where})");
         Assert.Less(worst, 0.015f, $"the elbow jumped {worst * 100f:0.0} cm in one frame ({where})");
     }
+
+    // ---- "An elbow can do a 360" (user, headset run 2026-12-20; that run had the solver before 06845ab) ----
+    // The hands go through the moves most likely to swing the elbow round the shoulder-wrist line, at 72 Hz, both arms:
+    // the hand rolled two full turns each way in place (the film's poses, a hand bent at the wrist twirled about the arm,
+    // the arm straight up, forward, down and back), small circles about those lines, big circles over and under the
+    // shoulder and across the front, sweeps close in at shoulder height, quick flicks, tracking lost and found. The
+    // elbow's swivel about the shoulder-wrist line is read against a direction that is never along that line in the
+    // motion and unwrapped frame by frame, so a full turn reads 360 degrees; frames with the elbow within 1.5 cm of the
+    // line (a straight arm) are not read. Each motion runs twice: through the body (FeetStandIn.Follow, ArmRig.Pose with
+    // its rate limit: what the eye sees) and through ArmRig.SolveHand alone (no rate limit), whose largest swivel jump in
+    // one frame shows a flip the rate limit only stretches over many frames. Per-frame values: Logs/elbow_spin.csv (with ELBOW_SPIN_CSV=1).
+
+    sealed class SpinMotion
+    {
+        public string Name;
+        public int Frames;
+        // The right hand at frame f: the wrist from the right shoulder (metres, the body's axes, x outward), the right
+        // anchor's rotation in the body's axes, the controller tracked. The left hand mirrored.
+        public System.Func<int, (Vector3 at, Quaternion rotation, bool tracked)> Sample;
+        // A direction (shoulder frame) never along the shoulder-wrist line in this motion: the swivel is read from it.
+        public Vector3 Reference;
+        public bool RollOnly;          // the wrist stays put, only the hand turns
+        // The most the swivel may swing from its start, degrees: 180 for a hand only rolling (the elbow stays on its side
+        // of the arm), 320 for a bent hand twirled about the arm, which drags the elbow along its whole range and back
+        // (ArmRig's ElbowLow to ElbowHigh, 300 degrees), and short of a full turn for any other motion.
+        public float MostSwing = 330f;
+        public bool Smooth = true;     // no hand jumps, no tracking loss
+    }
+
+    struct SpinStats
+    {
+        public float excursion, net, worstStep, worstJump, returnGap, worstOver, worstTurn;
+        public int over15, overRule;
+        public string stepAt, jumpAt;
+    }
+
+    const float SpinRollTurns = 2f, SpinRollSpeed = 240f, SpinReach = 0.42f;
+    const int SpinHold = 36;
+
+    static Quaternion MirrorX(Quaternion q) => new Quaternion(q.x, -q.y, -q.z, q.w);
+    static Vector3 MirrorX(Vector3 v) => new Vector3(-v.x, v.y, v.z);
+
+    /// <summary>A unit direction square to `axis`: the body axis least along it, made square to it.</summary>
+    static Vector3 Across(Vector3 axis)
+    {
+        axis.Normalize();
+        Vector3 pick = Mathf.Abs(axis.x) < 0.6f ? Vector3.right : Vector3.up;
+        return Vector3.ProjectOnPlane(pick, axis).normalized;
+    }
+
+    /// <summary>The roll at frame f, degrees: 0 up to +turns, back to 0, down to -turns, back to 0, at `speed` deg/s.</summary>
+    static float RollAt(int f, float turns, float speed, out int frames)
+    {
+        int leg = Mathf.RoundToInt(turns * 360f / speed / Dt);
+        frames = 4 * leg;
+        if (f >= frames) return 0f;
+        float u = (f % leg) / (float)leg, top = turns * 360f;
+        switch (f / leg)
+        {
+            case 0: return top * u;
+            case 1: return top * (1f - u);
+            case 2: return -top * u;
+            default: return -top * (1f - u);
+        }
+    }
+
+    static List<SpinMotion> SpinMotions(Vector3 shoulderFromEye)
+    {
+        var list = new List<SpinMotion>();
+        RollAt(0, SpinRollTurns, SpinRollSpeed, out int rollFrames);
+        float Roll(int f) => RollAt(f, SpinRollTurns, SpinRollSpeed, out _);
+        // 1. The hand rolled in place about the fingers' line at the film's hand poses (eye-relative, as BodyProbe's sweep).
+        foreach (var (name, eyeAt, euler) in new[]
+                 {
+                     ("hanging", new Vector3(0.22f, -0.78f, 0.02f), new Vector3(80f, 0f, 10f)),
+                     ("grip", new Vector3(0.20f, -0.50f, 0.30f), new Vector3(25f, -10f, 20f)),
+                     ("at the face", new Vector3(0.10f, -0.08f, 0.28f), new Vector3(-60f, -30f, 0f)),
+                     ("overhead", new Vector3(0.10f, 0.45f, 0.15f), new Vector3(-80f, 0f, 0f)),
+                     ("behind the back", new Vector3(0.10f, -0.75f, -0.40f), new Vector3(120f, 0f, 0f)),
+                     ("across the body", new Vector3(-0.10f, -0.40f, 0.30f), new Vector3(10f, -60f, 20f)),
+                 })
+        {
+            Vector3 at = eyeAt - shoulderFromEye;
+            Quaternion b = Quaternion.Euler(euler);
+            list.Add(new SpinMotion { Name = "roll, " + name, Frames = rollFrames, RollOnly = true, MostSwing = 180f, Reference = Across(at),
+                Sample = f => (at, b * Quaternion.AngleAxis(Roll(f), Vector3.forward), true) });
+        }
+        // 2. A hand bent 70 degrees at the wrist, twirled about the shoulder-wrist line (a controller swung round).
+        foreach (var (name, eyeAt) in new[] { ("grip", new Vector3(0.20f, -0.50f, 0.30f)), ("at the face", new Vector3(0.10f, -0.08f, 0.28f)) })
+        {
+            Vector3 at = eyeAt - shoulderFromEye, d = at.normalized, p = Across(d);
+            Quaternion b = Quaternion.LookRotation(Quaternion.AngleAxis(70f, p) * d, d);
+            list.Add(new SpinMotion { Name = "twirl, bent wrist, " + name, Frames = rollFrames, RollOnly = true, MostSwing = 320f, Reference = p,
+                Sample = f => (at, Quaternion.AngleAxis(Roll(f), d) * b, true) });
+        }
+        // 3. The arm along a line (SpinReach from the shoulder, the elbow bent): the hand rolled in place, then small circles
+        //    (3 and 8 cm) about the line, two turns each way. "Up, a little forward" is the solver's "up" about the arm
+        //    (ArmRig.SolveHand, up + 0.25 forward); "behind and low" its fixed elbow for a hand near the shoulder (NearElbow).
+        foreach (var (name, line) in new[]
+                 {
+                     ("straight up", new Vector3(0f, 1f, 0f)), ("up, a little forward", new Vector3(0f, 1f, 0.25f)),
+                     ("straight forward", new Vector3(0f, 0f, 1f)), ("straight down", new Vector3(0f, -1f, 0f)),
+                     ("backward", new Vector3(0f, -0.3f, -1f)), ("behind and low", new Vector3(0.3f, -1f, -2f)),
+                 })
+        {
+            Vector3 d = line.normalized, p = Across(d), q = Vector3.Cross(d, p);
+            list.Add(new SpinMotion { Name = "roll, arm " + name, Frames = rollFrames, RollOnly = true, MostSwing = 180f, Reference = p,
+                Sample = f => (d * SpinReach, Quaternion.LookRotation(d, p) * Quaternion.AngleAxis(Roll(f), Vector3.forward), true) });
+            foreach (float radius in new[] { 0.03f, 0.08f })
+            {
+                const int Turn = 144;   // 2 s a turn
+                float tilt = Mathf.Atan2(radius, SpinReach);
+                list.Add(new SpinMotion { Name = $"circle {radius * 100f:0} cm, arm {name}", Frames = 4 * Turn, Reference = p,
+                    Sample = f =>
+                    {
+                        float turn = f < 2 * Turn ? f / (float)Turn : 4f - f / (float)Turn;   // two turns, then back
+                        float psi = turn * 2f * Mathf.PI;
+                        Vector3 dir = Mathf.Cos(tilt) * d + Mathf.Sin(tilt) * (Mathf.Cos(psi) * p + Mathf.Sin(psi) * q);
+                        return (dir * SpinReach, Quaternion.LookRotation(dir, p), true);
+                    } });
+            }
+        }
+        // 4. Over and under the shoulder: the hand swung from behind the back (30 degrees behind hanging straight down) down,
+        //    forward, up and over to behind the head (20 degrees past straight up) and back, twice, 4 s a swing, in the
+        //    shoulder's plane and 4 and 12 cm out of it (a full loop on through straight back is out of any arm's reach);
+        //    and a circle across the front (out, up, across, down) 0.15 m ahead, two loops each way, 4 s a loop.
+        const int Loop = 288;
+        float LoopAngle(int f) => (f < 2 * Loop ? f / (float)Loop : 4f - f / (float)Loop) * 2f * Mathf.PI;
+        foreach (float outward in new[] { 0f, 0.04f, 0.12f })
+            list.Add(new SpinMotion { Name = $"over and under the shoulder, {outward * 100f:0} cm out", Frames = 2 * Loop, Reference = Vector3.right,
+                Sample = f =>
+                {
+                    // Elevation from forward towards up: -120 (behind the back) to 110 (behind the head) and back.
+                    float e = (-5f - 115f * Mathf.Cos(2f * Mathf.PI * f / Loop)) * Mathf.Deg2Rad;
+                    Vector3 radial = new Vector3(0f, Mathf.Sin(e), Mathf.Cos(e));
+                    return (new Vector3(outward, 0f, 0f) + radial * SpinReach, Quaternion.LookRotation(radial, Vector3.Cross(radial, Vector3.right)), true);
+                } });
+        // (Read from up: a direction along the loop's own middle line, forward, would read a full turn per loop for an
+        // elbow that stays put below the arm, its own undefined line being inside the loop.)
+        list.Add(new SpinMotion { Name = "across the front, out up across down", Frames = 4 * Loop, Reference = Vector3.up,
+            Sample = f =>
+            {
+                float a = LoopAngle(f);
+                Vector3 at = new Vector3(0.35f * Mathf.Cos(a), 0.35f * Mathf.Sin(a), 0.15f);
+                return (at, Quaternion.LookRotation(at.normalized, Vector3.forward), true);
+            } });
+        // 5. Close in at shoulder height (where the near-shoulder elbow fades in, VRArmIK's correction): front, out, behind
+        //    and back, 0.25 m from the shoulder, at four heights; two sweeps of 3 s.
+        foreach (float height in new[] { 0.03f, -0.02f, -0.06f, -0.12f })
+            list.Add(new SpinMotion { Name = $"close sweep front to back, {height * 100f:0} cm", Frames = 432, Reference = Vector3.up,
+                Sample = f =>
+                {
+                    float beta = 75f * (1f - Mathf.Cos(2f * Mathf.PI * f / 216f)) * Mathf.Deg2Rad;
+                    Vector3 radial = new Vector3(Mathf.Sin(beta), 0f, Mathf.Cos(beta));
+                    return (radial * 0.25f + Vector3.up * height, Quaternion.LookRotation(radial, Vector3.up), true);
+                } });
+        // 6. Quick flicks from the grip: 0.3 m out and up with a quarter roll in 4 frames and back, three times; then the
+        //    hand flicked half a turn each way in 6 frames.
+        Vector3 grip = new Vector3(0.20f, -0.50f, 0.30f) - shoulderFromEye;
+        Quaternion gripTurn = Quaternion.Euler(25f, -10f, 20f);
+        var flicks = new List<(Vector3 at, Quaternion rotation)>();
+        void Hold(Vector3 at, Quaternion r, int n) { for (int i = 0; i < n; i++) flicks.Add((at, r)); }
+        void Move(Vector3 from, Quaternion fromTurn, Vector3 to, Quaternion toTurn, int n)
+        {
+            for (int i = 1; i <= n; i++) flicks.Add((Vector3.Lerp(from, to, i / (float)n), Quaternion.Slerp(fromTurn, toTurn, i / (float)n)));
+        }
+        Vector3 flung = grip + new Vector3(0.25f, 0.15f, 0.05f);
+        Quaternion flungTurn = gripTurn * Quaternion.AngleAxis(90f, Vector3.forward);
+        Hold(grip, gripTurn, 1);
+        for (int k = 0; k < 3; k++)
+        {
+            Move(grip, gripTurn, flung, flungTurn, 4); Hold(flung, flungTurn, 20);
+            Move(flung, flungTurn, grip, gripTurn, 4); Hold(grip, gripTurn, 20);
+        }
+        foreach (float half in new[] { 180f, -180f })
+            for (int leg = 0; leg < 2; leg++)
+            {
+                for (int i = 1; i <= 6; i++)
+                {
+                    float u = leg == 0 ? i / 6f : 1f - i / 6f;
+                    flicks.Add((grip, gripTurn * Quaternion.AngleAxis(half * u, Vector3.forward)));
+                }
+                Hold(grip, gripTurn * Quaternion.AngleAxis(leg == 0 ? half : 0f, Vector3.forward), 20);
+            }
+        list.Add(new SpinMotion { Name = "quick flicks", Frames = flicks.Count - 1, Reference = Vector3.right, Smooth = false,
+            Sample = f => { var s = flicks[Mathf.Min(f, flicks.Count - 1)]; return (s.at, s.rotation, true); } });
+        // 7. Tracking lost and found: the grip, lost for 0.5 s while the hand goes overhead, found there, lost again and
+        //    found at the grip; then the hand popping 13 cm away and back while tracked, six times.
+        Vector3 high = new Vector3(0.10f, 0.45f, 0.15f) - shoulderFromEye;
+        Quaternion highTurn = Quaternion.Euler(-80f, 0f, 0f);
+        list.Add(new SpinMotion { Name = "tracking lost and found", Frames = 72 + 36 + 72 + 36 + 72, Reference = Vector3.right, Smooth = false,
+            Sample = f =>
+            {
+                if (f < 72) return (grip, gripTurn, true);
+                if (f < 108) return (Vector3.Lerp(grip, high, (f - 72) / 36f), Quaternion.Slerp(gripTurn, highTurn, (f - 72) / 36f), false);
+                if (f < 180) return (high, highTurn, true);
+                if (f < 216) return (Vector3.Lerp(high, grip, (f - 180) / 36f), Quaternion.Slerp(highTurn, gripTurn, (f - 180) / 36f), false);
+                return (grip, gripTurn, true);
+            } });
+        Vector3 popped = grip + new Vector3(0.10f, 0.08f, 0.02f);
+        list.Add(new SpinMotion { Name = "tracking pops", Frames = 12 * 36, Reference = Vector3.right, Smooth = false,
+            Sample = f => ((f / 36) % 2 == 1 ? popped : grip, gripTurn, true) });
+        return list;
+    }
+
+    /// <summary>
+    /// One motion through the body (`raw` false: FeetStandIn.Follow, so ArmRig.Pose with its rate limit) or through
+    /// ArmRig.SolveHand alone (`raw` true, the body settled and held), both arms; appends a CSV row per arm and frame.
+    /// </summary>
+    SpinStats[] RunSpin(SpinMotion m, bool raw, FeetStandIn feet, ControllerHands hands, Transform leftAnchor, Transform rightAnchor,
+        Transform head, StringBuilder csv)
+    {
+        var arms = feet.GetComponent<ArmRig>();
+        var c = CultureInfo.InvariantCulture;
+        bool tracked = true;
+        hands.ControllerOverride = _ => tracked;
+        void Place(int f)
+        {
+            var s = m.Sample(f);
+            tracked = s.tracked;
+            Quaternion body = feet.transform.rotation;
+            foreach (bool right in new[] { false, true })
+            {
+                float side = right ? 1f : -1f;
+                Quaternion rotation = body * (right ? s.rotation : MirrorX(s.rotation));
+                Vector3 wrist = feet.ShoulderPoint(right) + body * (right ? s.at : MirrorX(s.at));
+                Vector3 offset = new Vector3(hands.WristOffset.x * side, hands.WristOffset.y, hands.WristOffset.z);
+                (right ? rightAnchor : leftAnchor).SetPositionAndRotation(wrist - rotation * offset, rotation);
+            }
+        }
+        Place(0);
+        for (int i = 0; i < 60; i++) feet.Follow(Dt);
+        var stats = new SpinStats[2];
+        var rollDelta = new float[2];
+        var elbowState = new float[2];
+        var scale = new[] { 1f, 1f };
+        var was = new bool[2];
+        var lastElbow = new Vector3[2];
+        var lastHand = new Vector3[2];
+        var lastRoot = new Vector3[2];
+        var startElbow = new Vector3[2];
+        var lastAngle = new float?[2];
+        var turned = new float[2];
+        int total = m.Frames + SpinHold;
+        string level = raw ? "solve" : "pose", name = m.Name.Replace(",", ";");
+        for (int f = 0; f <= total; f++)
+        {
+            Place(Mathf.Min(f, m.Frames));
+            if (!raw) feet.Follow(Dt);
+            for (int i = 0; i < 2; i++)
+            {
+                bool right = i == 1;
+                Vector3 root = default, elbow = default, hand = default, wrist = default;
+                bool shown;
+                float turn = 0f;
+                if (raw)
+                {
+                    shown = hands.TryGetWrist(right, out wrist, out Quaternion glove);
+                    if (shown)
+                        ArmRig.SolveHand(feet.ShoulderPoint(right), wrist, glove, feet.transform, right, settings, ref rollDelta[i], ref scale[i], Dt,
+                            out root, out elbow, out _, ref elbowState[i], out turn, was[i], head.position, head.right * ArmRig.EyeHalfSpacing);
+                    hand = wrist;
+                }
+                else
+                {
+                    shown = arms.Shown(right) && hands.TryGetWrist(right, out wrist, out _);
+                    root = arms.Root(right);
+                    elbow = arms.Elbow(right);
+                    hand = wrist;
+                    turn = arms.Turn(right);
+                }
+                if (!shown) { was[i] = false; continue; }
+                Vector3 axis = (wrist - root).normalized;
+                Vector3 reference = feet.transform.rotation * (right ? m.Reference : MirrorX(m.Reference));
+                Vector3 across = Vector3.ProjectOnPlane(elbow - root, axis);
+                float radius = across.magnitude;
+                // Mirrored for the left arm, so both read the same for mirrored poses.
+                float angle = Vector3.SignedAngle(Vector3.ProjectOnPlane(reference, axis), across, axis) * (right ? 1f : -1f);
+                float jump = 0f;
+                if (radius > 0.015f)
+                {
+                    if (lastAngle[i].HasValue) { jump = Mathf.DeltaAngle(lastAngle[i].Value, angle); turned[i] += jump; }
+                    lastAngle[i] = angle;
+                }
+                float step = 0f, handStep = 0f, rootStep = 0f;
+                bool exempt = !was[i];
+                if (was[i])
+                {
+                    step = Vector3.Distance(elbow, lastElbow[i]);
+                    handStep = Vector3.Distance(hand, lastHand[i]);
+                    rootStep = Vector3.Distance(root, lastRoot[i]);
+                    if (handStep >= 0.03f) exempt = true;   // a jump or a flick: ArmRig.Pose follows it at once (HandJump)
+                }
+                if (f == 0) startElbow[i] = elbow;
+                var s = stats[i];
+                s.excursion = Mathf.Max(s.excursion, Mathf.Abs(turned[i]));
+                s.worstTurn = Mathf.Max(s.worstTurn, Mathf.Abs(turn));
+                if (!exempt && radius > 0.03f && Mathf.Abs(jump) > Mathf.Abs(s.worstJump)) { s.worstJump = jump; s.jumpAt = $"frame {f}"; }
+                if (!exempt)
+                {
+                    if (step > s.worstStep) { s.worstStep = step; s.stepAt = $"frame {f}"; }
+                    if (step > 0.015f) s.over15++;
+                    // ArmRig.Pose's rule: at most ElbowStep (2 cm) or 1.5 times the hand's move a frame, plus what the
+                    // shoulder end moves (it is drawn to the hand and off the eyes), and the upper arm kept at its length.
+                    float allowed = Mathf.Max(0.02f, 1.5f * handStep) + 2f * rootStep + 0.003f;
+                    if (step > allowed) { s.overRule++; s.worstOver = Mathf.Max(s.worstOver, step - allowed); }
+                }
+                if (f == total) { s.net = turned[i]; s.returnGap = Vector3.Distance(elbow, startElbow[i]); }
+                stats[i] = s;
+                csv.Append(level).Append(',').Append(name).Append(',').Append(right ? "right" : "left").Append(',').Append(f).Append(',')
+                   .Append(turned[i].ToString("0.0", c)).Append(',').Append((radius * 100f).ToString("0.00", c)).Append(',')
+                   .Append((step * 100f).ToString("0.00", c)).Append(',').Append((handStep * 100f).ToString("0.00", c)).Append(',')
+                   .Append((rootStep * 100f).ToString("0.00", c)).Append(',').Append(exempt ? 1 : 0).Append(',')
+                   .Append(turn.ToString("0.0", c)).Append(',').Append(angle.ToString("0.0", c)).Append('\n');
+                lastElbow[i] = elbow;
+                lastHand[i] = hand;
+                lastRoot[i] = root;
+                was[i] = true;
+            }
+        }
+        return stats;
+    }
+
+    [Test]
+    public void Arms_TheElbowNeverSpinsRoundTheArm_UnderRollsCirclesFlicksAndTrackingLoss()
+    {
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        PoseHead(head, neck, Quaternion.Euler(35f, 0f, 0f));
+        Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+        HoldBoth(hands, leftAnchor, rightAnchor, level, new Vector3(0.20f, -0.50f, 0.30f), new Vector3(25f, -10f, 20f));
+        for (int i = 0; i < 60; i++) feet.Follow(Dt);
+        Vector3 shoulderFromEye = Quaternion.Inverse(feet.transform.rotation) * (feet.ShoulderPoint(true) - level);
+        Debug.Log($"[ElbowSpin] Time.deltaTime in edit mode {Time.deltaTime:0.0000} s (ArmRig.Pose eases the hand's roll by it); " +
+                  $"the right shoulder from the level eye {shoulderFromEye.x:0.000}, {shoulderFromEye.y:0.000}, {shoulderFromEye.z:0.000}");
+        var csv = new StringBuilder("level,case,arm,frame,swivel_deg,radius_cm,elbow_step_cm,hand_step_cm,root_step_cm,exempt,turn_deg,angle_deg\n");
+        var failures = new List<string>();
+        foreach (var m in SpinMotions(shoulderFromEye))
+            foreach (bool raw in new[] { false, true })
+            {
+                var stats = RunSpin(m, raw, feet, hands, leftAnchor, rightAnchor, head, csv);
+                for (int i = 0; i < 2; i++)
+                {
+                    var s = stats[i];
+                    string which = $"{(raw ? "solve" : "pose")} | {m.Name} | {(i == 1 ? "right" : "left")}";
+                    Debug.Log($"[ElbowSpin] {which}: swivel excursion {s.excursion:0} deg, net {s.net:0} deg, largest jump {s.worstJump:0} deg ({s.jumpAt}), " +
+                              $"elbow step at most {s.worstStep * 100f:0.00} cm ({s.stepAt}), frames over 1.5 cm {s.over15}, over the rate rule {s.overRule} " +
+                              $"(by {s.worstOver * 100f:0.00} cm), return gap {s.returnGap * 100f:0.0} cm, wrist turn at most {s.worstTurn:0} deg");
+                    // A full turn ends 360 degrees round; a hand only turning keeps the elbow on its side of the arm.
+                    if (Mathf.Abs(s.net) > 60f) failures.Add($"{which}: the elbow ends {s.net:0} degrees round the arm from its start");
+                    if (s.excursion > m.MostSwing) failures.Add($"{which}: the elbow swings {s.excursion:0} degrees round the arm (at most {m.MostSwing:0})");
+                    if (raw)
+                    {
+                        if (m.Smooth && Mathf.Abs(s.worstJump) > 45f) failures.Add($"{which}: the solve flips the elbow {s.worstJump:0} degrees in one frame ({s.jumpAt})");
+                    }
+                    else
+                    {
+                        if (s.overRule > 0) failures.Add($"{which}: the elbow moves faster than ArmRig.Pose allows in {s.overRule} frames (by up to {s.worstOver * 100f:0.00} cm)");
+                        if (s.returnGap > 0.02f) failures.Add($"{which}: the hand back where it started, the elbow {s.returnGap * 100f:0.0} cm from where it was");
+                    }
+                }
+            }
+        // The per-frame log is about 8 MB: written only on request (environment variable ELBOW_SPIN_CSV=1).
+        if (System.Environment.GetEnvironmentVariable("ELBOW_SPIN_CSV") == "1")
+        {
+            string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "elbow_spin.csv"));
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, csv.ToString());
+            Debug.Log($"[ElbowSpin] per-frame log {path}");
+        }
+        Assert.IsEmpty(failures, string.Join("\n", failures));
+    }
+
+    // "Up" about the arm (ArmRig.ArmUp): square to the arm and turning smoothly with it for every arm direction except
+    // near its two poles (behind the head and straight back, out of reach), and the old up + 0.25 forward for an arm in
+    // front from hanging to a little above horizontal or reaching out to the side, where the swivel was tuned.
+    [Test]
+    public void ArmRig_ArmUp_IsSquareToEveryArmAwayFromItsPoles_SmoothAndTheOldUpInFront()
+    {
+        Vector3 Pole(float elevation) => new Vector3(0f, Mathf.Sin(elevation * Mathf.Deg2Rad), Mathf.Cos(elevation * Mathf.Deg2Rad));
+        Vector3[] poles = { Pole(ArmRig.UpPoleHigh), Pole(ArmRig.UpPoleLow) };
+        Vector3 Reference(Vector3 a) => Vector3.ProjectOnPlane(ArmRig.ArmUp(a, Vector3.up, Vector3.forward), a);
+        Vector3 oldUp = new Vector3(0f, 1f, 0.25f).normalized;
+        float leastSquare = 1f, worstTurn = 0f, worstOld = 0f;
+        string turnAt = "";
+        const float Step = 2f, PoleClear = 35f;
+        // Out of any arm's reach: near the poles, or pointing back from 30 degrees under the horizontal upwards.
+        bool OutOfReach(Vector3 a) => poles.Min(p => Vector3.Angle(a, p)) < PoleClear || (a.z < -0.5f && a.y > -0.5f);
+        for (float lat = -88f; lat <= 88f; lat += Step)
+            for (float lon = -180f; lon < 180f; lon += Step)
+            {
+                // Latitude towards the body's side (x), longitude round the middle plane from forward towards up.
+                Vector3 Dir(float la, float lo) => new Vector3(Mathf.Sin(la * Mathf.Deg2Rad),
+                    Mathf.Cos(la * Mathf.Deg2Rad) * Mathf.Sin(lo * Mathf.Deg2Rad), Mathf.Cos(la * Mathf.Deg2Rad) * Mathf.Cos(lo * Mathf.Deg2Rad));
+                Vector3 a = Dir(lat, lon);
+                if (OutOfReach(a)) continue;
+                Vector3 r = Reference(a);
+                leastSquare = Mathf.Min(leastSquare, r.magnitude);
+                foreach (var (dl, dn) in new[] { (Step, 0f), (0f, Step) })
+                {
+                    Vector3 b = Dir(lat + dl, lon + dn);
+                    if (OutOfReach(b)) continue;
+                    // Compared about a common axis: b's reference carried onto a's plane.
+                    float turn = Vector3.Angle(r, Vector3.ProjectOnPlane(Reference(b), a));
+                    if (turn > worstTurn) { worstTurn = turn; turnAt = $"latitude {lat}, longitude {lon}"; }
+                }
+                float elevation = lon, inPlane = Mathf.Cos(lat * Mathf.Deg2Rad);
+                if ((elevation >= -64f && elevation <= 36f) || inPlane < 0.6f)
+                    worstOld = Mathf.Max(worstOld, Vector3.Angle(r, Vector3.ProjectOnPlane(oldUp, a)));
+            }
+        Debug.Log($"[Slice3Body] arm up: square part at least {leastSquare:0.00}, largest turn between neighbours {Step} degrees apart {worstTurn:0.0} " +
+                  $"degrees ({turnAt}), off the old up in front {worstOld:0.000} degrees");
+        Assert.Greater(leastSquare, 0.25f, "\"up\" is never close to along an arm within reach");
+        // The fastest turn is for a hand behind the head (up, back and in, 40 degrees from the high pole): 12.6 degrees
+        // between neighbours 2 degrees apart (2026-12-20).
+        Assert.Less(worstTurn, 15f, $"\"up\" turns smoothly with the arm ({worstTurn:0.0} degrees at {turnAt})");
+        Assert.Less(worstOld, 0.01f, "the old up + 0.25 forward for an arm in front or out to the side");
+        // The old one's undefined lines, an arm overhead 14 degrees in front of straight up and hanging 14 behind: defined now.
+        Assert.Greater(Reference(oldUp).magnitude, 0.45f, "an arm along up + 0.25 forward");
+        Assert.Greater(Reference(-oldUp).magnitude, 0.45f, "an arm along its opposite");
+    }
+
+    // BodyProbe's sweep, t 1.0-2.8 s: the hand at the grip turns palm down, then palm up, without moving (2026-12-20:
+    // the elbow's path 0.047 m on the scene's body). The elbow follows the hand's roll only a little.
+    [Test]
+    public void Arms_PureHandRoll_GripToPalmDownToPalmUp_TheElbowPathStaysShort()
+    {
+        var hands = MakeHands(out var leftAnchor, out var rightAnchor);
+        var feet = MakeBody(out _, out var head, hands);
+        var arms = feet.GetComponent<ArmRig>();
+        Vector3 neck = new Vector3(0f, 1.575f, -0.6f);
+        PoseHead(head, neck, Quaternion.Euler(35f, 0f, 0f));
+        Vector3 level = neck + new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+        Vector3 at = new Vector3(0.20f, -0.50f, 0.30f);
+        var keys = new[] { (1.0f, new Vector3(25f, -10f, 20f)), (2.0f, new Vector3(15f, -5f, 90f)), (2.8f, new Vector3(15f, -5f, -80f)) };
+        HoldBoth(hands, leftAnchor, rightAnchor, level, at, keys[0].Item2);
+        for (int i = 0; i < 108; i++) feet.Follow(Dt);
+        var path = new float[2];
+        var last = new[] { arms.Elbow(false), arms.Elbow(true) };
+        for (int f = Mathf.RoundToInt(1.0f / Dt) + 1; f <= Mathf.RoundToInt(2.8f / Dt); f++)
+        {
+            float t = f * Dt;
+            int k = t < keys[1].Item1 ? 0 : 1;
+            float u = Mathf.Clamp01((t - keys[k].Item1) / (keys[k + 1].Item1 - keys[k].Item1));
+            u = u * u * (3f - 2f * u);
+            HoldBoth(hands, leftAnchor, rightAnchor, level, at, Quaternion.Slerp(Quaternion.Euler(keys[k].Item2), Quaternion.Euler(keys[k + 1].Item2), u).eulerAngles);
+            feet.Follow(Dt);
+            for (int i = 0; i < 2; i++)
+            {
+                path[i] += Vector3.Distance(arms.Elbow(i == 1), last[i]);
+                last[i] = arms.Elbow(i == 1);
+            }
+        }
+        Debug.Log($"[Slice3Body] pure hand roll grip, palm down, palm up: elbow path right {path[1]:0.000} m, left {path[0]:0.000} m");
+        Assert.Less(Mathf.Max(path[0], path[1]), RollPathMost, $"the elbow's path while the hand only turns (right {path[1]:0.000} m, left {path[0]:0.000} m)");
+    }
+
+    // The stand-in body here (head pitched about the neck, not BodyProbe's fixed eye) gives 0.116 m both before and after
+    // the elbow-spin fixes of 2026-12-20; the bound guards that, not BodyProbe's 0.047 m on the scene's body.
+    const float RollPathMost = 0.125f;
 
     [Test]
     public void ArmRig_WristBend_IsZeroAlongTheHand_AndReadsFlexionAndSideBend()
