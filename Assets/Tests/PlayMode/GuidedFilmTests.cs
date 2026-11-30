@@ -768,6 +768,39 @@ public class GuidedFilmTests
     }
 
     [UnityTest]
+    public IEnumerator WalkMode_FloorLoweredFromTheMenu_TheJumpBeforeTheEvent_IsNoStep_AndKeepsSAndD()
+    {
+        // The headset order (2026-12-20): the head jumps while the menu is open, and the event comes some frames after
+        // focus is back; for those frames the run goes on with the jumped head.
+        trainee = Trainee.InsideTheLine;
+        yield return WaitForRun();
+        yield return RunUntil(Cue("step_on") + ActDelay + 1f);
+        Assert.Greater(placement.HeadS, 0.3f, "walked onto the plank");
+        float s = placement.HeadS, d = placement.HeadD;
+        director.FocusLost();
+        yield return null;
+        // The floor 0.3 m lower and a recentre, as the head sees them.
+        var turn = Quaternion.Euler(0f, 40f, 0f);
+        head.localPosition = turn * head.localPosition + new Vector3(-0.3f, 0.3f, 0.5f);
+        head.localRotation = turn * head.localRotation;
+        for (int i = 0; i < 5; i++) yield return null;
+        director.FocusAcquired();
+        for (int i = 0; i < 8; i++) yield return null;
+        director.TrackingOriginChanged();
+        int frames = 0;
+        while (director.Recalibrating && frames++ < FilmDirector.RecalibrateMaxFrames + 50) yield return null;
+        Assert.IsFalse(director.Recalibrating);
+        Assert.IsFalse(director.Paused, "going on");
+        Assert.AreEqual(s, placement.HeadS, 1e-3f, "still where the trainee walked along the plank, from before the menu");
+        Assert.AreEqual(d, placement.HeadD, 1e-3f, "and across it");
+        Assert.AreEqual(0f, placement.Lift, 1e-4f, "walk mode: no lift");
+        Assert.AreEqual(startSpot.position.y + 1.95f, head.position.y, 1e-3f, "the slab top is the real floor");
+        yield return RunUntil(Cue("one_more") - 0.5f);
+        Assert.IsFalse(director.EarlyFell, "no early fall from the jump");
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
+    }
+
+    [UnityTest]
     public IEnumerator WalkMode_OriginFallsToEyeLevel_TheEyeStaysAboveTheSlab_AndComesBackToTheRealFloor()
     {
         trainee = Trainee.InsideTheLine;

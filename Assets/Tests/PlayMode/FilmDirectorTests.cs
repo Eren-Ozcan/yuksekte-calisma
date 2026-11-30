@@ -610,6 +610,50 @@ public class FilmDirectorTests
     }
 
     [UnityTest]
+    public IEnumerator FloorLoweredFromTheMenu_TheHeadJumpsBeforeTheEvent_ThePoseFromBeforeTheMenuPutsItBack()
+    {
+        // The order of the headset run of 2026-12-20: focus lost, the head jumps while the menu is open, focus back,
+        // and the event only some frames later (0.10 s, 7 frames at 72 fps; here more than the pose history).
+        yield return WaitForRun();
+        yield return RunUntil(10f);
+        Vector3 before = head.position;
+        float yawBefore = WorldYaw(head);
+        director.FocusLost();
+        for (int i = 0; i < 5; i++) yield return null;
+        ShiftTrackingOrigin(0.3f, new Vector3(0.5f, 0f, -0.3f), 35f);
+        for (int i = 0; i < 10; i++) yield return null;
+        director.FocusAcquired();
+        Assert.IsFalse(director.Paused, "the menu closed: the run goes on");
+        for (int i = 0; i < 10; i++) yield return null;
+        director.TrackingOriginChanged();
+        yield return WaitForRecalibration();
+        Assert.AreEqual(0f, Vector3.Distance(Flat(head.position), Flat(before)), 1e-3f, "the head is back where it was before the menu");
+        Assert.AreEqual(0f, Mathf.DeltaAngle(yawBefore, WorldYaw(head)), 0.1f, "looking the same way as before the menu");
+        Assert.AreEqual(1.95f, director.StartHeadHeight, 1e-3f, "the new height measured");
+        Assert.AreEqual(startSpot.position.y + 1.95f, head.position.y, 1e-3f, "the slab top is the real floor");
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
+    }
+
+    [UnityTest]
+    public IEnumerator AfterTheMenu_WithNoChange_ThePoseHistoryIsLiveAgain()
+    {
+        // The menu closed and no change came: once the hold is over a later recentre takes the pose of just before it.
+        yield return WaitForRun();
+        yield return RunUntil(10f);
+        director.FocusLost();
+        yield return null;
+        director.FocusAcquired();
+        for (int i = 0; i < FilmDirector.PoseHoldAfterAway + 10; i++) yield return null;
+        head.localPosition += new Vector3(0.2f, 0f, 0.1f);
+        for (int i = 0; i < 10; i++) yield return null;
+        Vector3 before = head.position;
+        ShiftTrackingOrigin(0f, new Vector3(-0.4f, 0f, 0.2f), -25f);
+        director.TrackingOriginChanged();
+        yield return WaitForRecalibration();
+        Assert.AreEqual(0f, Vector3.Distance(Flat(head.position), Flat(before)), 1e-3f, "back where it was just before the change, not before the menu");
+    }
+
+    [UnityTest]
     public IEnumerator TrackingOriginChange_DuringTheFall_GoesBlack_AndContinuesToTheBedroom()
     {
         yield return WaitForRun();
