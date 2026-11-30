@@ -166,13 +166,26 @@ public class FilmDirector : MonoBehaviour
     public const float RecalibrateStepMove = 0.005f, RecalibrateStepTurn = 0.5f;
     /// <summary>How many frames of head pose are kept; the oldest is the pose from before the change.</summary>
     const int PoseHistory = 6;
+    /// <summary>
+    /// Frames after a pause for the headset, the system menu or tracking clears in which the pose history stays as it
+    /// was before that pause (1 s at 72 fps). The floor set from the system menu moves the head while the menu is still
+    /// open (0.28 s before the event) and raises the event 0.10-0.19 s after focus is back (headset run 2026-12-20), so
+    /// the poses of those frames are already the changed ones.
+    /// </summary>
+    public const int PoseHoldAfterAway = 72;
     readonly Vector3[] poseLocal = new Vector3[PoseHistory];
     readonly float[] poseYaw = new float[PoseHistory];
     int poseCount, poseNext;
+    // Frames left of the hold after an away pause; whether the pause in progress had an away reason.
+    int poseHold;
+    bool pauseWasAway;
     bool recalibrating;
-    int recalibrateFrames, recalibrateSteady;
+    int recalibrateFrames, recalibrateSteady, recalibrateEvents;
     Vector3 recalibrateFromLocal, recalibrateLastLocal;
     float recalibrateFromYaw;
+    // For the log line: what raised the change, where the pose from before came from, frames since the away pause.
+    string recalibrateCause = "", recalibrateFromSource = "";
+    int recalibrateHoldAge = -1;
     Quaternion recalibrateLastRotation;
     readonly List<float> recalibrateHeights = new List<float>();
     /// <summary>Waiting for a steady head after a tracking origin change (the run is paused and black meanwhile).</summary>
@@ -193,7 +206,7 @@ public class FilmDirector : MonoBehaviour
             OVRManager.TrackingLost += TrackingLost;
             OVRManager.TrackingAcquired += TrackingAcquired;
             OVRManager.TrackingOriginChangePending += OnTrackingOriginChangePending;
-            if (OVRManager.display != null) OVRManager.display.RecenteredPose += TrackingOriginChanged;
+            if (OVRManager.display != null) OVRManager.display.RecenteredPose += OnRecenteredPose;
         }
         GoIdle();
         started = true;
@@ -210,7 +223,7 @@ public class FilmDirector : MonoBehaviour
         OVRManager.TrackingLost -= TrackingLost;
         OVRManager.TrackingAcquired -= TrackingAcquired;
         OVRManager.TrackingOriginChangePending -= OnTrackingOriginChangePending;
-        if (OVRManager.display != null) OVRManager.display.RecenteredPose -= TrackingOriginChanged;
+        if (OVRManager.display != null) OVRManager.display.RecenteredPose -= OnRecenteredPose;
         if (Paused) { Time.timeScale = pausedTimeScale; AudioListener.pause = false; }
     }
 
@@ -222,6 +235,8 @@ public class FilmDirector : MonoBehaviour
         if (Paused) { Paused = false; Time.timeScale = pausedTimeScale; AudioListener.pause = false; }
         PauseReasons = PauseReason.None;
         recalibrating = false;
+        pauseWasAway = false;
+        poseHold = 0;
         // Stopping the clock drops its gates, so a hold ends here; the actions go back to waiting for their cues.
         timeline.Stop();
         if (actions != null) actions.ResetAll();
@@ -986,13 +1001,28 @@ public class FilmDirector : MonoBehaviour
     public void TrackingLost() => Interrupt(PauseReason.Tracking);
     public void TrackingAcquired() => Uninterrupt(PauseReason.Tracking, 0f);
 
-    void OnTrackingOriginChangePending(OVRManager.TrackingOrigin origin, OVRPose? poseInPreviousSpace) => TrackingOriginChanged();
+    void OnTrackingOriginChangePending(OVRManager.TrackingOrigin origin, OVRPose? poseInPreviousSpace) =>
+        TrackingOriginChanged("origin " + origin);
+
+    void OnRecenteredPose() => TrackingOriginChanged("recenter");
 
     void LateUpdate()
     {
         // The head pose of the last few frames, in the rig's space: the oldest is from before a tracking origin change,
-        // whether the change shows in the head a frame before its event or after it.
-        if (recalibrating || placement == null) return;
+        // whether the change shows in the head a frame before its event or after it. Kept as it was through a pause and
+        // for PoseHoldAfterAway frames after one for the headset, the menu or tracking: a change made from the system
+        // menu has already moved the head by the time its event comes.
+        if (recalibrating || placement == null || Paused) return;
+        if (poseHold > 0)
+        {
+            // The hold ran out without a change: the poses from before the pause say nothing about now.
+            if (--poseHold == 0)
+            {
+                poseCount = 0;
+                poseNext = 0;
+            }
+            else return;
+        }
         poseLocal[poseNext] = placement.HeadLocal;
         poseYaw[poseNext] = placement.HeadLocalYaw;
         poseNext = (poseNext + 1) % PoseHistory;
@@ -1009,7 +1039,10 @@ public class FilmDirector : MonoBehaviour
     /// bedroom: the head's old height), the stay-in-place spot moved along, and go on where the run was. Another change
     /// while waiting starts the wait again. Public for tests (they stand in for the events).
     /// </summary>
-    public void TrackingOriginChanged()
+    public void TrackingOriginChanged() => TrackingOriginChanged("manual");
+
+    /// <summary>As <see cref="TrackingOriginChanged()"/>, with what raised it for the log line.</summary>
+    public void TrackingOriginChanged(string cause)
     {
         if (Current == Phase.Idle)
         {
@@ -1021,11 +1054,18 @@ public class FilmDirector : MonoBehaviour
         }
         if (!recalibrating)
         {
-            // The oldest pose kept: before the change.
+            // The oldest pose kept: before the change (and before the pause, if it came during one or soon after it).
             int oldest = poseCount < PoseHistory ? 0 : poseNext;
             recalibrateFromLocal = poseCount > 0 ? poseLocal[oldest] : placement.HeadLocal;
             recalibrateFromYaw = poseCount > 0 ? poseYaw[oldest] : placement.HeadLocalYaw;
+            recalibrateFromSource = poseCount == 0 ? "now" : Paused ? "before pause (still paused)" :
+                                    poseHold > 0 ? "before pause" : "history";
+            recalibrateHoldAge = Paused ? 0 : poseHold > 0 ? PoseHoldAfterAway - poseHold : -1;
+            recalibrateCause = cause;
+            recalibrateEvents = 0;
+            poseHold = 0;
         }
+        recalibrateEvents++;
         recalibrating = true;
         recalibrateFrames = 0;
         recalibrateSteady = 0;
@@ -1100,6 +1140,10 @@ public class FilmDirector : MonoBehaviour
         Recalibrations++;
         float height = Median(recalibrateHeights, placement.HeadLocal.y);
         Vector3 spotWorld = placement.RigToWorld(SpotLocal);
+        Vector3 trackedNow = placement.HeadLocal;
+        float trackedNowYaw = placement.HeadLocalYaw;
+        Vector3 headBefore = head.position;
+        float liftBefore = placement.Lift;
         switch (Current)
         {
             case Phase.Running:
@@ -1119,11 +1163,35 @@ public class FilmDirector : MonoBehaviour
         }
         SpotLocal = placement.WorldToRig(spotWorld);
         lastWalk = placement.Walk;
-        // The pose history starts again from the new origin.
+        LogRecalibration(height, trackedNow, trackedNowYaw, headBefore, liftBefore);
+        // The pose history starts again from the new origin, at once: the poses from before the menu are spent.
         poseCount = 0;
         poseNext = 0;
+        pauseWasAway = false;
         Uninterrupt(PauseReason.TrackingOrigin, 0f);
     }
+
+    /// <summary>
+    /// One line per re-measurement, for the headset log (adb logcat -s Unity): what raised it, where the pose from
+    /// before came from, the tracked head before and after the change (rig space), the new height and lift, and how far
+    /// the view was moved to put the head back. Invariant culture: a Turkish device would print decimal commas.
+    /// </summary>
+    void LogRecalibration(float height, Vector3 trackedNow, float trackedNowYaw, Vector3 headBefore, float liftBefore)
+    {
+        Vector3 headAfter = head.position;
+        Vector3 jump = trackedNow - recalibrateFromLocal;
+        float moved = new Vector2(headAfter.x - headBefore.x, headAfter.z - headBefore.z).magnitude;
+        Debug.Log($"[FilmDirector] recalibrate cause={recalibrateCause} events={recalibrateEvents} phase={Current} " +
+                  $"from={recalibrateFromSource} framesAfterPause={recalibrateHoldAge} " +
+                  $"trackedBefore={F(recalibrateFromLocal)} yaw={F(recalibrateFromYaw, "F1")} " +
+                  $"trackedAfter={F(trackedNow)} yaw={F(trackedNowYaw, "F1")} " +
+                  $"jump={F(jump)} yawJump={F(Mathf.DeltaAngle(recalibrateFromYaw, trackedNowYaw), "F1")} " +
+                  $"height={F(height)} lift={F(liftBefore)}->{F(placement.Lift)} " +
+                  $"headWorld={F(headBefore)}->{F(headAfter)} horizontalMove={F(moved)}");
+    }
+
+    static string F(float v, string format = "F3") => v.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+    static string F(Vector3 v) => $"({F(v.x)},{F(v.y)},{F(v.z)})";
 
     /// <summary>Clears every pause reason at once (offline audio capture, which has no headset). Public for tests.</summary>
     public void ClearInterruptions(float secondsOff)
@@ -1139,6 +1207,7 @@ public class FilmDirector : MonoBehaviour
         if (Current == Phase.Idle || (PauseReasons & reason) != 0) return;
         bool first = PauseReasons == PauseReason.None;
         PauseReasons |= reason;
+        if (reason != PauseReason.TrackingOrigin) pauseWasAway = true;
         if (first)
         {
             // A pause breaks the early fall's dwell (W4): it counts only in the running film.
@@ -1168,6 +1237,9 @@ public class FilmDirector : MonoBehaviour
         if (reason == PauseReason.Tracking) fader.SetText(savedFadeText);
         else longestAway = Mathf.Max(longestAway, secondsOff);
         if (PauseReasons != PauseReason.None) return;
+        // Back from the headset, the menu or tracking: the pose history keeps its poses from before for a while.
+        poseHold = pauseWasAway ? PoseHoldAfterAway : 0;
+        pauseWasAway = false;
         Paused = false;
         Time.timeScale = pausedTimeScale;
         AudioListener.pause = false;
