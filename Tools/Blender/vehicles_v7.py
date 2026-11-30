@@ -7,6 +7,8 @@
 #   Sedan_v7_<colour>.fbx       near mesh, ~3,960 triangles (taxi +12)
 #   LOD1/Sedan_v7_<colour>.fbx  far mesh, 540 triangles (taxi 552), same UV layout: near and far share one material
 #   Sedan_v7_<colour>.png       1024 x 1024 RGBA texture, A = smoothness (one per colour, used by both meshes)
+#   Wheeled/Sedan_v7_<colour>.fbx + Wheeled/Wheels.json  the near mesh split into a body and one mesh per axle, for
+#                               moving cars (vehicle_wheels.py; copy to Assets/Models/Vehicles/Wheeled under the asset name)
 # FBX: one mesh, one material, custom normals (Weighted Normal modifier evaluated on export), one UV map.
 #
 # Method (see C:\Projects\turkey-street-references\vehicles\TECHNIQUES.md, option A1):
@@ -69,6 +71,9 @@ import mathutils
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vehicle_wheels  # noqa: E402  (Tools/Blender/vehicle_wheels.py: splits the wheels off for WheelSpin)
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ROOT = ARGS[0] if ARGS and not ARGS[0].startswith("--") else os.getcwd()
@@ -2111,6 +2116,8 @@ def main():
         obj, path, tris = export_variant(body, colour, img)
         exported.append((obj, path, tris, png))
         print(f"[v7] wrote {path} ({tris} triangles) and {png}")
+        # The wheeled version for moving cars: body plus one mesh per axle (vehicle_wheels.py, wheel contract there).
+        vehicle_wheels.split_file(path, os.path.join(OUT, "Wheeled"), obj.name)
         lpath, ltris = export_lod(lme, sign, colour, obj.data.materials[0])
         print(f"[v7] wrote {lpath} ({ltris} triangles)")
     report(exported[0][0], counts, exported[0][2])

@@ -1,7 +1,9 @@
 # Builds the street vehicles of the Working at Height scene in Blender, from code, and exports them as FBX for Unity.
 # Run: blender -b --factory-startup --python Tools/Blender/vehicles.py -- <project root> [--out <dir>] [--quick]
 # Output: Assets/Models/Vehicles/<model>_<colour>.fbx, LOD1/<model>_<colour>.fbx, VehiclePalette.png (or the --out
-# folder), and a contact sheet per view in Logs/blender/<sheet>_<view>.png.
+# folder), Wheeled/<model>_<colour>.fbx and Wheeled/Wheels.json (the near mesh split into a body and one mesh per axle
+# for moving vehicles, by vehicle_wheels.py), and a contact sheet per view in Logs/blender/<sheet>_<view>.png.
+# Warning: it still builds the v6 Sedan_* and Taxi_taxi; use --out to a staging folder and copy only the v6 kinds.
 #
 # Car bodies are lofted from cross-sections along the side outline, smoothed by one subdivision level, with the wheel
 # arches cut by booleans. The greenhouse is cut by planes wherever a colour changes (side glass following the roof
@@ -44,6 +46,9 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vehicle_wheels  # noqa: E402  (Tools/Blender/vehicle_wheels.py: splits the wheels off for WheelSpin)
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ROOT = ARGS[0] if ARGS and not ARGS[0].startswith("--") else os.getcwd()
@@ -2097,6 +2102,8 @@ def main():
             lod_total += tri_count(lod)
         else:
             total += export(obj)
+            # The wheeled version for moving vehicles: body plus one mesh per axle (vehicle_wheels.py, wheel contract).
+            vehicle_wheels.split_file(os.path.join(OUT, obj.name + ".fbx"), os.path.join(OUT, "Wheeled"), obj.name)
             lod_total += export_lod1(lod, name, keep=name in PREVIEW_KINDS)
         if name in PREVIEW_KINDS:
             near[name], far[name] = obj, lod
