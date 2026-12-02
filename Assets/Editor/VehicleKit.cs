@@ -1,4 +1,4 @@
-// Vehicles made in Blender: one mesh per vehicle, one material per vehicle.
+// Vehicles made in Blender: one mesh per vehicle (moving near ones: a body and one mesh per axle), one material per vehicle.
 // Palette vehicles (Tools/Blender/vehicles.py): UVs point at the centres of 8 px palette cells and every vehicle shares
 // the palette material; the palette is read without mipmaps and without compression so no cell bleeds into its
 // neighbour. Textured vehicles (Tools/Blender/vehicles_v7.py, the sedans and the taxi): a baked 1024 texture per model
@@ -26,6 +26,8 @@ public static class VehicleKit
     public static void Begin()
     {
         models.Begin();
+        wheeledModels.Begin();
+        wheelsFile = null;
         textured.Clear();
     }
 
@@ -54,6 +56,65 @@ public static class VehicleKit
     /// <summary>The far version (about 15 % of the triangles), for parked rows, side streets and the main road.</summary>
     public static Mesh FarMesh(string name) => File.Exists($"{Folder}/LOD1/{name}.fbx") ? models.Mesh("LOD1/" + name) : models.Mesh(name);
     public static Material Material() => models.Material();
+
+    // ---- Wheeled versions (Tools/Blender/vehicle_wheels.py): moving near vehicles only ----
+    // The same model split into a body and one mesh per axle (pivot on the axle line), in Wheeled/<name>.fbx, with the
+    // axle centres and radii in Wheeled/Wheels.json (Unity axes). The single-mesh FBX above stays the source for parked
+    // cars and the far versions; the wheeled body and wheels together are the same loops (positions, UVs, normals) as
+    // it, apart from the v7 tyres' flattened ground vertices, which are rounded out (VehicleKitTests checks it).
+    public const string WheeledFolder = Folder + "/Wheeled";
+    static readonly PaletteModels wheeledModels = new PaletteModels(WheeledFolder, PalettePath, MaterialPath, "VehiclePalette", 0.35f);
+
+    /// <summary>One axle of a wheeled model: its mesh (both wheels, around the axle) and where it sits.</summary>
+    public struct Axle
+    {
+        public string MeshName;
+        public Mesh Mesh;
+        /// <summary>Axle centre in the vehicle's frame (Unity axes, origin on the ground under the vehicle).</summary>
+        public Vector3 Centre;
+        /// <summary>Axle height above the ground: the radius the wheel rolls on.</summary>
+        public float RollingRadius;
+        /// <summary>Outer radius of the tyre mesh.</summary>
+        public float TyreRadius;
+        /// <summary>Rotational symmetry of the rim (WheelSpin's strobe cap); 0 = none.</summary>
+        public int Spokes;
+    }
+
+    [System.Serializable] class AxleEntry { public string mesh; public float[] centre; public float tyreRadius; public float rollingRadius; public int spokes; }
+    [System.Serializable] class WheeledEntry { public string name; public AxleEntry[] axles; }
+    [System.Serializable] class WheelsFile { public WheeledEntry[] models; }
+    static WheelsFile wheelsFile;
+
+    static WheeledEntry WheeledEntryFor(string name)
+    {
+        string json = WheeledFolder + "/Wheels.json";
+        if (!File.Exists(json)) return null;
+        if (wheelsFile == null) wheelsFile = JsonUtility.FromJson<WheelsFile>(File.ReadAllText(json));
+        foreach (var m in wheelsFile.models)
+            if (m.name == name) return m;
+        return null;
+    }
+
+    /// <summary>True when the model has a wheeled version (split FBX and its axles in Wheels.json).</summary>
+    public static bool HasWheels(string name) => File.Exists($"{WheeledFolder}/{name}.fbx") && WheeledEntryFor(name) != null;
+
+    /// <summary>The body of the wheeled version, without its wheels.</summary>
+    public static Mesh WheeledBody(string name) => wheeledModels.Mesh(name, "Body");
+
+    /// <summary>The axles of the wheeled version, front first; empty if it has none.</summary>
+    public static List<Axle> Wheels(string name)
+    {
+        var list = new List<Axle>();
+        var entry = WheeledEntryFor(name);
+        if (entry == null || !File.Exists($"{WheeledFolder}/{name}.fbx")) return list;
+        foreach (var a in entry.axles)
+            list.Add(new Axle
+            {
+                MeshName = a.mesh, Mesh = wheeledModels.Mesh(name, a.mesh), Centre = new Vector3(a.centre[0], a.centre[1], a.centre[2]),
+                RollingRadius = a.rollingRadius, TyreRadius = a.tyreRadius, Spokes = a.spokes,
+            });
+        return list;
+    }
 
     const string TexturedMaterialFolder = "Assets/Materials/Site/Vehicles";
     static readonly Dictionary<string, Material> textured = new Dictionary<string, Material>();
@@ -621,6 +682,21 @@ public class PaletteModels
             if (asset is Mesh m) { mesh = m; break; }
         if (mesh == null) throw new System.InvalidOperationException("No mesh in " + path);
         meshes[name] = mesh;
+        return mesh;
+    }
+
+    /// <summary>The mesh of one named object in the model (models with several objects, e.g. a wheeled vehicle).</summary>
+    public Mesh Mesh(string name, string meshName)
+    {
+        string key = name + "/" + meshName;
+        if (meshes.TryGetValue(key, out var cached)) return cached;
+        string path = $"{folder}/{name}.fbx";
+        ConfigureModel(path, lightmapped);
+        Mesh mesh = null;
+        foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(path))
+            if (asset is Mesh m && m.name == meshName) { mesh = m; break; }
+        if (mesh == null) throw new System.InvalidOperationException($"No mesh {meshName} in {path}");
+        meshes[key] = mesh;
         return mesh;
     }
 

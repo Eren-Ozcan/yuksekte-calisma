@@ -680,7 +680,7 @@ public static class SiteGreyboxBuilder
         {
             // The Blender box truck replaces the boxes; the boxes above are removed again so names stay one set.
             for (int c = root.childCount - 1; c >= 0; c--) Object.DestroyImmediate(root.GetChild(c).gameObject);
-            VehicleObject("Body", root, "BoxTruck_white_blue");
+            MovingVehicle(root, "BoxTruck_white_blue");
         }
         var mover = root.gameObject.AddComponent<ScriptedMover>();
         // The plank cars' way (PlankRoute), from 100 m west on the main road, in the cars' lane: right into the left side
@@ -2049,7 +2049,7 @@ public static class SiteGreyboxBuilder
                 // Blender vehicles (Tools/Blender/vehicles.py): box trucks on the truck lanes, a mix of cars elsewhere.
                 var pool = truck ? VehicleKit.Names(VehicleKit.Kind.BoxTruck) : VehicleKit.Cars();
                 string model = pool[(i * 7 + name.Length) % pool.Count];
-                var body = VehicleObject("Body", car, model, far: !detailed);
+                var body = MovingVehicle(car, model, far: !detailed);
                 CarShadow(car, body.GetComponent<MeshFilter>().sharedMesh.bounds);
                 carList.Add(car);
                 continue;
@@ -2661,6 +2661,47 @@ public static class SiteGreyboxBuilder
         renderer.receiveShadows = false;
         renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
         GameObjectUtility.SetStaticEditorFlags(quad, 0);
+    }
+
+    /// <summary>
+    /// A moving vehicle's renderers under its root: near ones with turning wheels when the model has a wheeled version
+    /// (VehicleKit.Wheels: the body plus one child per axle, pivot on the axle, the same material, and a WheelSpin on
+    /// the root), else one mesh. Far ones keep the single LOD1 mesh, mainly for cost: every far pooled car (main road,
+    /// side and cross streets) would add two renderers. They pass 15 m from the eye at the nearest (the side streets
+    /// beside the plank) and mostly 30 m and more; the v6 LOD1 rims are flat discs, the v7 ones show their painted
+    /// spokes standing still (a 0.6 m wheel is about 2 degrees across at 15 m).
+    /// </summary>
+    static GameObject MovingVehicle(Transform root, string model, bool far = false)
+    {
+        if (far || !VehicleKit.HasWheels(model)) return VehicleObject("Body", root, model, far);
+        var body = new GameObject("Body");
+        body.transform.SetParent(root, false);
+        body.AddComponent<MeshFilter>().sharedMesh = VehicleKit.WheeledBody(model);
+        var material = VehicleKit.Material(model);
+        body.AddComponent<MeshRenderer>().sharedMaterial = material;
+        ConfigureStatic(body, "Body", root);
+        var axles = VehicleKit.Wheels(model);
+        var transforms = new Transform[axles.Count];
+        var radii = new float[axles.Count];
+        int spokes = 0;
+        for (int i = 0; i < axles.Count; i++)
+        {
+            var go = new GameObject(axles[i].MeshName);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = axles[i].Centre;
+            go.AddComponent<MeshFilter>().sharedMesh = axles[i].Mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            // Light probes sampled at the vehicle's origin (the body's own sample is its bounds centre, 0.6-1.6 m higher;
+            // the difference is small at street level), one point per axle-pair instead of one per wheel mesh.
+            renderer.probeAnchor = body.transform;
+            ConfigureStatic(go, go.name, root);
+            transforms[i] = go.transform;
+            radii[i] = axles[i].RollingRadius;
+            spokes = Mathf.Max(spokes, axles[i].Spokes);
+        }
+        root.gameObject.AddComponent<WheelSpin>().Configure(transforms, radii, spokes);
+        return body;
     }
 
     static GameObject VehicleObject(string name, Transform parent, string model, bool far = false)

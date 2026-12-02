@@ -26,6 +26,7 @@ zone), y up (the slab top is 0; the street is at -9).
 | --- | --- | --- |
 | Parked cars stand on the road at the curb, never on the sidewalk, on both sides of the one-way side streets. | centres 2.55 m from the street centre; mirrors 0.95 m beyond, leaving 0.6 m to the cars driving down the middle | no test (position) |
 | Parked cars face the way the one-way traffic of their street drives. | westmost side street southbound, then alternating (`StreetTraffic.SideStreetIsSouthbound`) | `SideStreets_AreOneWay_AlternatingFromTheWest` (direction rule; the merged parked-car mesh itself is not checked) |
+| Moving near vehicles (the plank-street cars and the scripted truck) turn their wheels by the distance driven; far traffic and parked cars keep one mesh. | one renderer per axle on the body's material; turn per frame at most 0.35 of the 5-spoke period (strobe) | `WheelSpinTests`, `WheelSpinTrafficTests` |
 | Parked cars stand only within 20 m of the plank (`SiteDetails.ParkedCarStreetLimit`); cars within 12.5 m of the trainee get the full mesh (`SiteDetails.ParkedCarFullDetailRadius`), farther ones the low LOD. Audit 2026-12-09: the 55 farther cars were never seen from the plank. | | `RenderCost_StaysInsideAPrototypeBudget` (triangles) |
 
 ## Traffic

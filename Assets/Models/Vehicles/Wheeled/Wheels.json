@@ -1,0 +1,436 @@
+{
+ "models": [
+  {
+   "name": "BoxTruck_blue_grey",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.35627,
+      1.87255
+     ],
+     "tyreRadius": 0.35627,
+     "rollingRadius": 0.35627,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.35627,
+      -1.47235
+     ],
+     "tyreRadius": 0.35627,
+     "rollingRadius": 0.35627,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "BoxTruck_white_blue",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.35627,
+      1.87255
+     ],
+     "tyreRadius": 0.35627,
+     "rollingRadius": 0.35627,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.35627,
+      -1.47235
+     ],
+     "tyreRadius": 0.35627,
+     "rollingRadius": 0.35627,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "BoxTruck_white_white",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.35627,
+      1.87255
+     ],
+     "tyreRadius": 0.35627,
+     "rollingRadius": 0.35627,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.35627,
+      -1.47235
+     ],
+     "tyreRadius": 0.35627,
+     "rollingRadius": 0.35627,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Hatchback_black",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29773,
+      1.10226
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29773,
+      -1.30269
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Hatchback_red",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29773,
+      1.10226
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29773,
+      -1.30269
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Hatchback_silver",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29773,
+      1.10226
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29773,
+      -1.30269
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Hatchback_white",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29773,
+      1.10226
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29773,
+      -1.30269
+     ],
+     "tyreRadius": 0.29773,
+     "rollingRadius": 0.29773,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Sedan_black",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29768,
+      1.41705
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29768,
+      -1.28064
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Sedan_blue",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29768,
+      1.41705
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29768,
+      -1.28064
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Sedan_red",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29768,
+      1.41705
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29768,
+      -1.28064
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Sedan_silver",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29768,
+      1.41705
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29768,
+      -1.28064
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Sedan_white",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29768,
+      1.41705
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29768,
+      -1.28064
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Taxi_taxi",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.29768,
+      1.41705
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.29768,
+      -1.28064
+     ],
+     "tyreRadius": 0.29768,
+     "rollingRadius": 0.29768,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Van_beige",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.325,
+      1.375
+     ],
+     "tyreRadius": 0.325,
+     "rollingRadius": 0.325,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.325,
+      -1.375
+     ],
+     "tyreRadius": 0.325,
+     "rollingRadius": 0.325,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Van_red",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.325,
+      1.375
+     ],
+     "tyreRadius": 0.325,
+     "rollingRadius": 0.325,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.325,
+      -1.375
+     ],
+     "tyreRadius": 0.325,
+     "rollingRadius": 0.325,
+     "spokes": 5
+    }
+   ]
+  },
+  {
+   "name": "Van_white",
+   "axles": [
+    {
+     "mesh": "WheelsFront",
+     "centre": [
+      -0.0,
+      0.325,
+      1.375
+     ],
+     "tyreRadius": 0.325,
+     "rollingRadius": 0.325,
+     "spokes": 5
+    },
+    {
+     "mesh": "WheelsRear",
+     "centre": [
+      -0.0,
+      0.325,
+      -1.375
+     ],
+     "tyreRadius": 0.325,
+     "rollingRadius": 0.325,
+     "spokes": 5
+    }
+   ]
+  }
+ ]
+}

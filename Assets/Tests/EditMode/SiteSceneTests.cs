@@ -915,8 +915,11 @@ public class SiteSceneTests
         Assert.Less(bedroomTriangles, 40000, "bedroom triangles");
         Assert.Greater(bedroomTriangles, 0, "the bedroom is counted");
         // 160 (was 150): the torso and its parts (2026-12-10). 170: the eight walk-mode walls (2026-12-13); each is
-        // switched off while invisible and at most three are near the head at once.
-        Assert.Less(dynamicRenderers, 170, "renderers that are not static batched (upper bound on draw calls per eye from these)");
+        // switched off while invisible and at most three are near the head at once. 186: turning wheels (2026-12-18), one
+        // renderer per axle on the 8 moving near vehicles (7 pooled plank-street cars, of which about 3 drive at once,
+        // and the scripted truck): +16 counted, about +8 drawn; they share the body's material, so the SRP batcher
+        // keeps them in the body's batch. Far and parked cars stay one mesh.
+        Assert.Less(dynamicRenderers, 186, "renderers that are not static batched (upper bound on draw calls per eye from these)");
     }
 
     /// <summary>
