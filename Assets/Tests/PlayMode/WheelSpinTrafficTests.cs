@@ -11,6 +11,9 @@ public class WheelSpinTrafficTests
 {
     readonly List<Object> created = new List<Object>();
 
+    [UnitySetUp]
+    public IEnumerator SetUp() => EmptySceneFixture.Enter(nameof(WheelSpinTrafficTests));
+
     [UnityTest]
     public IEnumerator Wheels_TurnByTheDistanceDriven_AndStandWhileTheCarYields()
     {
@@ -20,7 +23,7 @@ public class WheelSpinTrafficTests
         settings.carSpeedMin = settings.carSpeedMax = 7f;   // 23 degrees a frame: under the strobe cap
         created.Add(settings);
         var road = new GameObject("Road");
-        // Far from the origin: traffic minds every registered vehicle and person, whatever fixture left them.
+        // Far from the origin as well (it ran in a leftover Site before EmptySceneFixture; kept as a second guard).
         road.transform.position = new Vector3(5000f, 0f, 5000f);
         road.SetActive(false);
         created.Add(road);

@@ -12,9 +12,16 @@ public class StreetTrafficTests
 {
     readonly List<Object> created = new List<Object>();
 
+    // An empty scene first: a Site left loaded by an earlier fixture put its street traffic and people into this
+    // road's lane (the rules ignore height; see EmptySceneFixture).
+    [UnitySetUp]
+    public IEnumerator SetUp() => EmptySceneFixture.Enter(nameof(StreetTrafficTests));
+
     [UnityTest]
     public IEnumerator CarsOfTwoTrafficsOnTheSameRoute_NeverDriveThroughEachOther()
     {
+        Assert.AreEqual(0, Object.FindObjectsByType<StreetTraffic>(FindObjectsSortMode.None).Length, "no other traffic in the scene");
+        Assert.AreEqual(0, System.Linq.Enumerable.Count(TrafficYield.All), "no people in the scene");
         Time.captureDeltaTime = 1f / 30f;   // with timeScale 2: 6.7 cm per frame at 1 m/s
         Time.timeScale = 2f;
         var settings = ScriptableObject.CreateInstance<PrototypeSettings>();
