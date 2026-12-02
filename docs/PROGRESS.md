@@ -1154,3 +1154,134 @@ State when paused:
   and `TrainerEscape()` every frame while Running. Start in the player is the trainer's Touch trigger (no hand-tracking
   start needed). The player holds slice 3 from commit 249e7a6 (ran end to end on Quest 2, 2026-12-18); it still lacks
   `HarnessStraps.cs` and the 0.05 m eye near clip until those are committed.
+
+## 2026-12-18: turning wheels on the moving near vehicles
+- **Models:** `Tools/Blender/vehicle_wheels.py` splits a single-mesh vehicle FBX into `Body`, `WheelsFront` and
+  `WheelsRear` (left and right wheel of an axle in one mesh, origin on the axle line) and writes the axles to
+  `Wheels.json` (Unity axes: centre, tyre radius, rolling radius = axle height, spokes). It finds the wheels itself
+  (loose parts standing on the ground and round in side view, grouped by axle; then every loose part inside an axle's
+  tyre cylinder), copies positions, UVs and custom normals loop by loop and checks the round trip. All 16 shipped near
+  FBX were split from the files in `Assets/Models/Vehicles` (no re-bake, the v7 texture is untouched) into
+  `Assets/Models/Vehicles/Wheeled/`; the single-mesh FBX stay for parked cars and the far versions, nothing was
+  replaced or removed (16 FBX: 4 hatchbacks, 5 sedans, the taxi, 3 vans, 3 box trucks). Round trip: every loop matches except the v7 tyres' ground vertices (8 per car, 40 loops), which
+  the generator had flattened onto the ground and the split rounds out again (11 mm; a turned flat spot would roll
+  round). The box truck's inner twin tyres have only a lower tread: that open tread stays in the body (plain tread looks
+  the same turned), their discs turn. Axles: v7 sedan/taxi y 0.305, tyre 0.316; hatchback 0.315; van 0.325; box truck
+  0.42 (front single, rear dual). Preview before integration: `Logs/blender/wheels/wheels_split_preview.png` (all 16
+  rows; first five in `wheels_split_preview_main5.png`): exploded, then the front axle turned 0/36/90/180 degrees.
+- **Generators:** `vehicles.py` and `vehicles_v7.py` call `vehicle_wheels.split_file` after each near FBX and write
+  `<out>/Wheeled/`. Checked for `vehicles.py` (run to `Logs/blender/wheels/gen_v6`, 15 splits, same axles); not run for
+  `vehicles_v7.py` (a run re-bakes the texture in Cycles; it names its output `Sedan_v7_<colour>`: copy as
+  `Sedan_<colour>` / `Taxi_taxi` and fix the names in `Wheels.json`, or split the copied Assets FBX with the CLI, which
+  is how the shipped files were made).
+- **Wheel contract** (any replacement model; full text at the top of `vehicle_wheels.py`): one FBX with `Body` and one
+  object per axle named `Wheels*`, origin on the axle, turning about local +X, one material shared with the body; an
+  entry in `Wheels.json`; the wheels round and whole (no open tread, no flattened contact patch). A single-mesh model
+  can be brought to the contract with `vehicle_wheels.py` if its tyres are separate loose parts.
+- **Unity:** `VehicleKit.HasWheels / WheeledBody / Wheels` (JSON axles; the FBX node transforms are not used);
+  `SiteGreyboxBuilder.MovingVehicle` gives the 7 plank-street cars (`Traffic`, near tier) and the scripted truck the
+  wheeled body, two axle children (same material, `probeAnchor` = Body: probes sampled at the vehicle origin) and
+  `WheelSpin`. Far traffic (main road, side and cross streets, LOD1) and parked cars stay one mesh. The reason is mainly
+  cost (two more renderers for every far pooled car). Far cars pass 15 m from the eye at the nearest (the side streets
+  beside the plank), mostly 30 m and more; the v6 LOD1 rims are flat discs, but the v7 LOD1 rims show their painted
+  spokes, standing still (a 0.6 m wheel is about 2 degrees across at 15 m). Revisit if the lead finds it visible.
+- **`WheelSpin`** (`Assets/Scripts/Prototype`, new file: the VR platform compiles this folder, tell its session with the
+  commit): in `LateUpdate`, turn = travel along the heading since the last frame / rolling radius. Held or yielding cars
+  do not move, so the wheels stand; a step `SteppedInto` takes back nets to zero in the frame; a jump over 3 m (pool
+  reuse) and the first frame after enabling only record the position. No allocation per frame.
+- **Strobe (wagon wheel):** rims have 5 spokes (period 72 degrees, reads backwards above 36 a frame). At 72 fps cars at
+  6-12 m/s on 0.305-0.325 m turn 15-31 degrees a frame, the truck (6.3-11.7 m/s on 0.42) 12-23: under the limit, but
+  31 is close to it, and at 36 fps (Quest reprojection) 12 m/s is 63 degrees, which reads backwards. `WheelSpin` caps
+  the turn per frame at 0.35 of the spoke period (25.2 degrees): exact rolling up to 9.7 m/s (sedan) to 13.3 m/s
+  (truck) at 72 fps, above it a forward turn a little slower than rolling. No shader change.
+- **Render cost:** site triangles unchanged (246,335); dynamic renderers 165 to 181, the guard in
+  `RenderCost_StaysInsideAPrototypeBudget` raised from 170 to 186 with the reason in the test (+16 counted for the
+  8 pooled vehicles, about 3-4 drive at once).
+- **Snapshots:** `SceneSnapshots.WheelFrames` (in `Run`, or `-executeMethod SceneSnapshots.RunWheels`): one plank
+  street car driven on by 1/72 s at 9 m/s per frame with its own `WheelSpin`, `Logs/snapshots/wheels_0..2.png`
+  (Traffic/Car1, hatchback, 0 / 22.7 / 45.5 degrees; `wheels_close_strip.png` crops the wheel).
+- **Tests:** `WheelSpinTests` (EditMode, 7: angle x radius = distance below the cap, held and undone steps stand,
+  strobe cap, placement jumps, every car kind has a wheeled version with its pivots on the axles, wheeled body + axles
+  = the single mesh in positions, UVs and triangles, scene wiring near and far) and `WheelSpinTrafficTests` (PlayMode:
+  a route car, a person steps in front for 3 s; every frame turn x radius = distance within 0.1 mm, exactly 0 while it
+  stands). Red check: a 3.6 % wrong radius in `WheelSpin` failed the two roll tests. Full suites 2026-12-18 after
+  `Tools/pipeline.sh quick`: EditMode 396/396; PlayMode 54 of 57 (3 explicit skipped), `SiteTrafficTests` passed.
+  In one full PlayMode run `StreetTrafficTests` failed ("several cars on the route at once": 1 seen); it passed in the
+  three other full runs and twice on its own. Cause not established. Same symptom seen in `WheelSpinTrafficTests`
+  while its road sat at the origin (571 of 576 moving frames inside the suite, fine alone); moved 5 km out it passes
+  with the full 8 s. Likely vehicles or people registered by an earlier fixture near the origin (StreetTraffic minds
+  every registered one, height aside); `StreetTrafficTests` still drives at the origin.
+
+## 2026-12-18: environment reflection on vehicle paint and glass (prototype)
+- **Why:** gap study 2026-12-18 section 2.1: cars rendered with no environment term (no skybox, no reflection probe),
+  so glass was near black and roofs one flat value.
+- **Chosen:** a small static cubemap sampled in the vehicles' forward pass (option a). Rejected: URP's
+  `GlossyEnvironmentReflection` with a probe or a Lighting-settings cubemap (needs the same shader change, and it is
+  scene-wide state for every shader that samples `unity_SpecCube0`); a matcap (view-space: it turns with the head and
+  cannot put the sky above a roof seen from the plank).
+- **Code:** `VehicleReflection` in `Assets/Shaders/VertigoSimpleLitForwardPass.hlsl`, compiled only under
+  `WAH_VEHICLE_REFLECTION`, after `UniversalFragmentBlinnPhong` and before the fog (the dark-fog variant still hides the
+  cars). New shader `WorkingAtHeight/Simple Lit Vertigo Vehicle` (`SimpleLitVertigoVehicle.shader`): a copy of the
+  plain shader's ForwardLit pass with the define and a `_VehicleEnvCube` property; every other pass is `UsePass` of the
+  plain shader, so the vertigo stretch, shadows, depth and motion vectors are the same code. A separate shader, not a
+  keyword: the plain shader's materials and variants stay untouched (a new property would be written into every Simple
+  Lit Vertigo material the builder saves). Strengths are `#define`s (no new `UnityPerMaterial` scalar, SRP Batcher
+  layout unchanged): F0 paint 0.05, glass 0.10; grazing cap 0.25 / 0.5. The two texture schemes are told apart by
+  the base map's width (`_BaseMap_TexelSize.z`, already in `UnityPerMaterial`): v7 textures (1024 px) glass = alpha
+  above 0.885 (glass 0.92, black paint 0.88), and paint damped by albedo darkness (the baked AO: wheel arches and gaps
+  must not pick up the sky; black v7 paint reflects about half); v6 palette (64 px, exact cells, no AO) glass = alpha
+  above 0.84 (glass 0.86, paint at most 0.82), no damping. Chrome and lamps count as glass. Mixed with `lerp`, not
+  added (no HDR).
+- **Cubemap:** `Assets/Materials/Site/Generated/VehicleEnvironment.png`, 6 x 1 strip, 128 px faces, glossy mips, ASTC
+  6x6 on Quest. Captured once from the plank street (0, -7.7, 3) with vehicles hidden and the empty background replaced
+  by an overcast gradient (fog colour at the horizon to sRGB 0.82/0.85/0.89 at the zenith):
+  `-executeMethod VehicleReflection.Capture`. Not re-captured by the pipeline; rerun after a big street or lighting
+  change. The plank shows as a thin line in the zenith.
+- **Switch (one place):** `VehicleKit.EnvironmentReflection` (default true). False: the next scene build puts the 7
+  vehicle materials back on the plain shader and drops the cube entry. Checked: `Pipeline.Scene -vehicleReflection off`
+  left all 7 vehicle `.mat` files byte-identical to HEAD. Batch override `-vehicleReflection off|on`;
+  `-executeMethod VehicleReflection.ApplyToMaterials` re-applies the switch without rebuilding the scene.
+- **Found on the way (not changed):** VehicleKit and PaletteModels set `_SpecularHighlights = 1`, which URP's SimpleLit
+  validation reads as "no specular" (`SimpleLitGUI.SpecularSource.NoSpecular`) and strips `_SPECULAR_COLOR` and
+  `_GLOSSINESS_FROM_BASE_ALPHA`: the saved vehicle materials have no keywords (HEAD too), so cars have had no
+  Blinn-Phong highlight and `surfaceData.smoothness` is 1 everywhere. The reflection reads the base-map alpha itself.
+  The keywords come and go between runs on other palette materials too (`ScenePropsWind`, `GlovesPalette`): that is
+  the known keyword churn. Fixing it (value 0) changes every palette material's look: the lead's call.
+- **Evidence:** `-executeMethod SceneSnapshots.RunReflectionCompare` renders each view with the vehicle materials on
+  the plain shader, then on the vehicle shader, then a mask, in one process: `Logs/snapshots/reflect_before_*.png`,
+  `reflect_after_*.png`, `reflect_sheet.png` (all views, before left). Traffic prewarm is not repeatable between runs
+  despite the fixed seed (a different car was nearest every run, sometimes none under the plank), so four cars are also
+  staged in the plank street (x 4, z 3): v7 silver, black and white sedans and the v6 red hatchback, seen from the plank
+  and from the street (`reflect_*_19_stage_*`; crops in `reflect_stage_sheet.png`, plank views zoomed in
+  `reflect_plank_zoom.png`); the plank-down views `02_`, `03_`, `04_` and the vertigo pair have the silver sedan staged
+  (`*_staged`). Mean vehicle luma from the plank (0-255): silver 62 -> 74, black 19 -> 29, white 90 -> 100, red
+  hatchback 21 -> 40; the raked rear windows and windscreens (v7 and palette) now show the sky, white does not clip.
+  Changed pixels outside the vehicle mask: 0 in the plank-down views; 4 to 34 in the plank-to-car views, 69 of all 73
+  within 2 px of a vehicle pixel (silhouette edges), the other 4 not examined. The pair at `_VertigoScale` 1.6 changed
+  only vehicle pixels (the stretch is in the shared vertex code). The run ends with the known harmless "Timeout after
+  300 seconds while waiting async operations" after its last log line.
+- **Cost (editor numbers, nothing measured on a headset):** ForwardLit program for the vehicles' keyword set (Vulkan,
+  Android, `FOG_LINEAR`): 5,311 bytes plain, 7,256 vehicle (with `STEREO_MULTIVIEW_ON`: 5,812 and 7,540, both
+  compile); texture bindings 1 -> 2; per vehicle pixel one trilinear
+  cube sample plus about 20 ALU (by reading the code; Unity's packed program gave no instruction count). Cubemap
+  61.6 KB on Quest (computed for ASTC 6x6, 8 mips). Vehicles cover 1.1-1.8 % of the frame from the plank (6-9 % in
+  the street-level close shots). Player variants not measured (needs an APK): the vehicle shader adds the variants of
+  one material keyword set (the plain shader has 8 sets under `Assets/Materials`; it shipped 512 ForwardLit variants on
+  2026-12-17), roughly 64 ForwardLit plus the UsePass passes' copies. RenderCost unchanged: 681 renderers, 181 dynamic,
+  151 materials, site 246,335 triangles. One more shader for the vehicles: up to a few extra SetPass calls.
+- **Tests:** `VehicleReflectionTests` (EditMode, 3: the vehicle shader compiles, its ForwardLit pragmas match the
+  plain one and it has every plain pass but Universal2D by light mode; in Site.unity exactly the vehicle materials use it, with the cubemap; the cubemap is a cube, ASTC 6x6,
+  at most 128 px, with mips). `Tools/pipeline.sh test none` 2026-12-18 15:04 (and 14:51 before the palette glass
+  change): EditMode 399/399, PlayMode 54 of 57 passed, 3 explicit skipped, 0 failed.
+- **Reverted after batch runs (unrelated churn):** `ScenePropsWind.mat` (three times), `CarShadow.mat`, `Backdrop.mat`,
+  `GlovesPalette.mat`.
+- **Not verified:** the look and the frame time in the headset; no player build has compiled the new shader, so the
+  player variant count is an estimate; the LOD1 cars use the same materials and get the term too, not looked at
+  closely; the taxi, vans and box trucks were not staged.
+- **Specular fix (lead, 2026-12-18):** `VehicleReflection.Apply` now sets vehicle materials to `_SpecularHighlights` 0
+  (URP SimpleLit: 0 = specular colour, 1 = none), enables `_SPECULAR_COLOR` and `_GLOSSINESS_FROM_BASE_ALPHA`, and sets
+  `_Smoothness` 1 with a white `_BaseColor`: with smoothness from the base alpha URP's validation copies `_Smoothness`
+  into `_BaseColor.a`; at the default 0.5 that halved the alpha and switched the reflection term off (a first attempt
+  without it measured 0 changed pixels in `RunReflectionCompare`). Vehicles only; the other palettes still write 1.
+  After: EditMode 399/399, PlayMode 54/57 (3 explicit skipped), reflect compare luma e.g. 03_s0.5_down 61 -> 74; the
+  Blinn-Phong highlight is barely visible under the overcast light (`Logs/snapshots/spec_fix_compare2.png`).
