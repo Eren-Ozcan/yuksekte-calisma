@@ -464,11 +464,16 @@ back is drawn over the scene too (font shader, no depth test, queue 3050; text a
   and not by a hand it just slipped from until that hand lets go.
 - Held (harness v3): two models, never shown together. The heap (`Harness_Resting`) lies on the pallets; on a take it
   is hidden and the held harness (`Harness_Held`, a skinned mesh hanging from its dorsal D-ring) is shown with its
-  `GripPoint` in the glove's palm. It hangs upright: its yaw follows the fingers, the hand's pitch and roll do not tilt
-  it; its back faces the trainee, turned 35 degrees so it reads as 3D. Within 0.25 m of the surface under it, it tips
+  `GripPoint` in the glove's palm. It hangs upright: its back faces the eye (the heading from the head to the palm;
+  the fingers only when there is no head or the palm is within 0.12 m of straight under the eye, where it keeps its
+  last heading), the hand's pitch and roll do not tilt it; turned 35 degrees so it reads as 3D, and its lower end leans
+  20 degrees towards the body's middle (`harnessHeldLean`, test value) so it hangs beside the forearm, not behind it
+  (2026-12-22: with the yaw from the fingers and straight down, a natural hold showed it edge-on behind the forearm). Within 0.25 m of the surface under it, it tips
   over to lie flat, headed as the heap, back pad down (so taking it off the heap starts flat). Its two strap chains (14 bones) swing with a
   damped spring (Verlet, 72 Hz steps): moving or turning the hand swings them, they settle in about 1-2 s, and they
-  rest on the pallets, plank or slab instead of passing through.
+  rest on the pallets, plank or slab instead of passing through. Taken up again from lying (put back or fallen), the
+  straps' own motion is held to 0.9 m/s until every strap point is within 8 cm of its hanging place (at most 3 s), then
+  freed over 0.6 s; the hand's motion still carries them (2026-12-22: they swung down at up to 3 m/s).
 - Put back: released with its grip within 0.4 m of the pallet top it lies down over 0.3 s until its grip is where the
   heap's grip lies, and stays there, the held harness lying (no swap to the heap's other shape; its straps settle on
   the pallets in 2 s, never faster than 1.5 m/s). Released elsewhere it falls straight down, turning to lie
@@ -481,7 +486,7 @@ back is drawn over the scene too (font shader, no depth test, queue 3050; text a
 **Tests (W3)**
 1. Grab only within 0.2 m (0.15 m until harness v3) and only in the window; out of reach no grab.
 2. Held: the harness keeps its grab offset to the hand through a turn of the hand (harness v3: its GripPoint in the
-   palm, upright, yaw from the fingers turned 35 degrees; the straps swing and settle within 2 s and never go into
+   palm, its back to the eye turned 35 degrees and leaning 20 degrees inwards (no head: upright, yaw from the fingers); the straps swing and settle within 2 s and never go into
    the pallets or the slab; `HarnessV3Tests`).
 3. Released near the pallet: back at rest pose within 0.35 s. Released over the slab: lies on the slab. Held at
    `must_cross`: falls.
