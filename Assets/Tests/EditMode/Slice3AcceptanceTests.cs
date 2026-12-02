@@ -1333,11 +1333,14 @@ public class Slice3AcceptanceSceneTests
     [Test]
     public void W2_RenderBudget_TheSiteStaysUnder250kTriangles()
     {
-        int site = 0, dynamicRenderers = 0;
+        int site = 0, dynamicRenderers = 0, copies = 0;
         foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             Mesh mesh = r is SkinnedMeshRenderer s ? s.sharedMesh : (r.TryGetComponent<MeshFilter>(out var f) ? f.sharedMesh : null);
             if (mesh == null) continue;
+            // The gloves' and legs' skinned copies, built once an earlier test in this fixture posed the body, stand in for
+            // source renderers counted here already (SiteSceneTests.IsBuiltSkinnedCopy).
+            if (SiteSceneTests.IsBuiltSkinnedCopy(r)) { copies += mesh.triangles.Length / 3; continue; }
             if (!GameObjectUtility.GetStaticEditorFlags(r.gameObject).HasFlag(StaticEditorFlags.BatchingStatic)) dynamicRenderers++;
             if (Vector3.Distance(r.transform.position, BedroomOrigin) < 50f) continue;
             for (int sub = 0; sub < mesh.subMeshCount; sub++) site += (int)(mesh.GetIndexCount(sub) / 3);
@@ -1345,8 +1348,8 @@ public class Slice3AcceptanceSceneTests
         // The resting heap and the held harness are never shown at the same time (HarnessGrab swaps them): counted as
         // one item, the larger of the two (harness v3, 2026-12-17).
         site -= SiteSceneTests.HarnessPairSmaller();
-        TestContext.WriteLine($"[Slice3Acceptance] site triangles={site} non-static mesh renderers={dynamicRenderers}");
-        Debug.Log($"[Slice3Acceptance] site triangles={site} non-static mesh renderers={dynamicRenderers}");
+        TestContext.WriteLine($"[Slice3Acceptance] site triangles={site} non-static mesh renderers={dynamicRenderers} skinned copies skipped={copies}");
+        Debug.Log($"[Slice3Acceptance] site triangles={site} non-static mesh renderers={dynamicRenderers} skinned copies skipped={copies}");
         Assert.Less(site, 250000, "W2 test 5: the site under 250k triangles");
     }
 }

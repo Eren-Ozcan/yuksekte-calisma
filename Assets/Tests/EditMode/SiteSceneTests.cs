@@ -883,7 +883,7 @@ public class SiteSceneTests
         int skinnedWithMesh = 0;
         foreach (var r in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            if (r.sharedMesh == null) continue;
+            if (r.sharedMesh == null || IsBuiltSkinnedCopy(r)) continue;
             skinnedWithMesh++;
             int t = 0;
             for (int sub = 0; sub < r.sharedMesh.subMeshCount; sub++) t += (int)(r.sharedMesh.GetIndexCount(sub) / 3);
@@ -926,6 +926,14 @@ public class SiteSceneTests
     /// The triangles of the smaller of the harness's two models (the resting heap and the held, skinned harness), which
     /// HarnessGrab never shows together; 0 without a held model.
     /// </summary>
+    /// <summary>
+    /// A skinned copy that GloveCuff.Build or LegKnee.Build makes when the body is first posed (" (cuff skinned)",
+    /// " (knee skinned)"): it replaces its source renderer, which keeps its mesh and is still counted, so counting the
+    /// copy as well counted the gloves and legs twice in any fixture that posed the body first (+7,992, 2026-12-22).
+    /// </summary>
+    internal static bool IsBuiltSkinnedCopy(Renderer r) =>
+        r is SkinnedMeshRenderer s && s.sharedMesh != null && s.sharedMesh.name.EndsWith(" skinned)");
+
     internal static int HarnessPairSmaller()
     {
         var grab = Object.FindFirstObjectByType<HarnessGrab>(FindObjectsInactive.Include);
