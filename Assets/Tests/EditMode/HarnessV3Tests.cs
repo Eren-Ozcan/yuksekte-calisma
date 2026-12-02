@@ -577,11 +577,27 @@ public class HarnessV3Tests
         Frame();
         Assert.IsTrue(grab.Held && grab.HeldShown, "taken again off the pallets");
         float fastest = 0f;
-        for (int i = 0; i < 36; i++) { Frame(); fastest = Mathf.Max(fastest, grab.Straps.MaxSpeed); }
-        // Taken up from lying folded, the straps unfold and swing down under gravity (a fall of some 0.4 m): up to the
-        // cap on a strap point's kept motion (MaxMove 0.042 m a 72 Hz step, 3.02 m/s), never past it.
-        TestContext.WriteLine($"[HarnessV3] taken again from lying on the pallets: fastest strap {fastest:0.00} m/s");
-        Assert.Less(fastest, 3.03f, $"taken again from lying there no strap is flung ({fastest:0.00} m/s)");
+        for (int i = 0; i < 57; i++) { Frame(); fastest = Mathf.Max(fastest, grab.Straps.MaxSpeed); }
+        // Taken up from lying folded, the straps unfold and hang down slowly: at most 0.9 m/s until they hang (they swung
+        // down at up to 3 m/s before 2026-12-22, "too fast").
+        TestContext.WriteLine($"[HarnessV3] taken again from lying on the pallets: fastest strap {fastest:0.00} m/s in 0.8 s");
+        Assert.Less(fastest, 0.95f, $"taken again from lying there the straps come down slowly ({fastest:0.00} m/s)");
+        // Lifted 0.45 m over 0.4 s (the hand's own motion, about 1.1 m/s, carries them; their swing stays slow), then
+        // held still: nothing drops faster than the lift plus the slow swing.
+        Vector3 low = rightFrame.PalmCentre;
+        fastest = 0f;
+        Vector3 from = rightFrame.PalmCentre;
+        for (int i = 1; i <= 29; i++)
+        {
+            RightAt(Vector3.Lerp(from, low + Vector3.up * 0.45f, i / 29f), Quaternion.identity);
+            Frame();
+            fastest = Mathf.Max(fastest, grab.Straps.MaxSpeed);
+        }
+        for (int i = 0; i < 144; i++) { Frame(); fastest = Mathf.Max(fastest, grab.Straps.MaxSpeed); }
+        TestContext.WriteLine($"[HarnessV3] lifted and held: fastest strap {fastest:0.00} m/s over the lift and the 2 s after");
+        Assert.Less(fastest, 2.5f, $"lifted from there it tips up gently and no strap whips (before: 3.02 m/s, the cap; now {fastest:0.00} m/s)");
+        // (Longer and the film's clock reaches must_cross, where the harness slips from the hand.)
+        Assert.Less(grab.Straps.MaxSpeed, 0.03f, $"2 s after the lift they hang still ({grab.Straps.MaxSpeed:0.000} m/s)");
         rightInput = default;
         Frame();
         grab.ResetHarness();
@@ -713,6 +729,43 @@ public class HarnessV3Tests
         RunFor(2.1f);
         Assert.IsTrue(grab.Gone, "gone after 2 s");
         Assert.IsFalse(HeapShown || HeldDrawn || grab.Shown, "both hidden");
+    }
+
+    [Test]
+    public void Held_WithAHead_TurnsItsBackToTheEye_LeansInwards_NotAlongTheFingers_AndKeepsItsHeadingRightUnderTheEye()
+    {
+        OpenWindow();
+        var head = new GameObject("Head").transform;
+        created.Add(head.gameObject);
+        head.position = new Vector3(0f, 1.65f, -0.6f);
+        grab.Head = head;
+        TakeRight();
+        // A natural hold: fingers across to the left (the right hand), the palm 0.35 m under the eye, 0.4 m ahead.
+        var poses = new[]
+        {
+            (new Vector3(0.08f, 1.30f, -0.2f), Quaternion.Euler(0f, -90f, 0f)),
+            (new Vector3(0.30f, 1.25f, -0.3f), Quaternion.Euler(20f, -120f, 30f)),
+            (new Vector3(-0.2f, 1.40f, -0.1f), Quaternion.Euler(-10f, 60f, 0f)),
+        };
+        foreach (var (palm, turn) in poses)
+        {
+            MoveRight(palm, turn, 20);
+            Vector3 toPalm = Flat(rightFrame.PalmCentre - head.position);
+            // The heading before the lean (the lean turns the model's forward out of the horizontal).
+            float yaw = Vector3.SignedAngle(toPalm, Flat(grab.HeldUpright * Vector3.forward), Vector3.up);
+            Assert.AreEqual(Turn, yaw, 0.5f, $"{turn.eulerAngles}: its back to the eye, turned 35 degrees (a 3/4 view), whatever the fingers do");
+            Assert.Less(Quaternion.Angle(held.rotation, grab.HeldUpright), 20.5f, $"{turn.eulerAngles}: the shown pose is that one leaned, nothing more");
+            // Its lower end leans 20 degrees towards the body's middle: left of the eye-to-palm heading for the right hand.
+            Assert.AreEqual(20f, Vector3.Angle(held.up, Vector3.up), 0.5f, $"{turn.eulerAngles}: leaning 20 degrees");
+            Vector3 left = Vector3.Cross(toPalm, Vector3.up);
+            Assert.Greater(Vector3.Dot(-held.up, left), 0.25f, $"{turn.eulerAngles}: its lower end towards the body's middle");
+        }
+        // Right under the eye (closer than 12 cm horizontally) the heading from the eye is not used: it keeps the last one.
+        Vector3 before = Flat(grab.HeldUpright * Vector3.forward);
+        // One frame (a jump: the heading must not follow the palm on the way there).
+        MoveRight(new Vector3(-0.05f, 1.25f, -0.55f), Quaternion.Euler(0f, 90f, 0f), 1);
+        Frame();
+        Assert.Less(Vector3.Angle(before, Flat(grab.HeldUpright * Vector3.forward)), 0.5f, "right under the eye it keeps its heading (no spin)");
     }
 
     [Test]

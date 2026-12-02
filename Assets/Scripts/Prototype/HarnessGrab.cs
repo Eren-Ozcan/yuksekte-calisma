@@ -23,8 +23,11 @@ using UnityEngine;
 ///   only in its window on the clock, from the `harness` cue until `nobody`. The clock stands at 41.1 s while the voice
 ///   waits for it, inside the window, and everything here runs on frame time, so it works during that wait.
 /// - Held (v3): the resting heap is hidden and the held harness shown with its GripPoint at the palm centre (not below
-///   the surface under it), upright: its yaw follows the hand's fingers, pitch and roll do not; its back faces the
-///   trainee, turned harnessHeldTurn (35 degrees) round so it reads as a 3D object. Within 0.25 m of the surface under
+///   the surface under it), upright: its back faces the eye (the head's heading to the palm; the hand's fingers when
+///   there is no head or the palm is right under it), pitch and roll of the hand do not tilt it, turned harnessHeldTurn
+///   (35 degrees) round so it reads as a 3D object, and with the head known its lower end leans harnessHeldLean (20
+///   degrees) towards the body's middle. With the yaw from the fingers and straight down, a natural hold showed it
+///   edge-on behind the forearm (2026-12-22). Within 0.25 m of the surface under
 ///   it, it tips over to lie the way the heap lies (flat 0.03 m over it), so taking it off the heap starts flat. The strap chains swing
 ///   (<see cref="HarnessStraps"/>) and rest on the pallets, plank or slab rather than sink into them. It goes when the
 ///   input that took it is let go.
@@ -94,6 +97,25 @@ public class HarnessGrab : MonoBehaviour
     const float StrapsAfterRest = 2f;
     /// <summary>While the film lays it down and it lies there, a strap point moves at most this fast (beyond being carried), m/s.</summary>
     const float LaidDownStrapSpeed = 1.5f;
+    /// <summary>
+    /// Taken up again from lying (folded on the pallets, the plank or the slab), a strap point moves at most this fast
+    /// while the straps unfold and hang down (they swung down at up to 3 m/s: "too fast", user 2026-12-22), m/s.
+    /// </summary>
+    const float PickupStrapSpeed = 0.9f;
+    /// <summary>
+    /// ...until every strap point is within PickupHungDistance of where it hangs at rest (at most PickupSlowMax), then
+    /// the limit eases off over PickupEaseOut. A fixed 0.8 s let a strap still lying out sideways drop at 2.8 m/s.
+    /// </summary>
+    const float PickupHungDistance = 0.08f;
+    const float PickupSlowMax = 2f;
+    /// <summary>
+    /// Taken up again from lying, it rises from lying to upright at most this fast (share of the full tip per second):
+    /// lifted through LowHang it tipped up in about 4 frames and whipped the strap tips at 3 m/s (2026-12-22).
+    /// </summary>
+    const float PickupTiltRate = 1.5f;
+    const float PickupEaseOut = 0.6f;
+    /// <summary>The palm nearer than this to straight under the eye (horizontally): the yaw comes from the fingers, metres.</summary>
+    const float FacingMinReach = 0.12f;
     /// <summary>The straps' half thickness: how far above a surface their bone points stay, metres.</summary>
     public const float StrapRadius = 0.012f;
     /// <summary>A strap point in the pallets goes out through the top unless a side is nearer by more than this, metres.</summary>
@@ -119,6 +141,12 @@ public class HarnessGrab : MonoBehaviour
     HarnessStraps straps;
     bool swapped;
     Vector3 heldForward = Vector3.forward;
+    Transform head;
+    float pickupClock = float.PositiveInfinity;
+    /// <summary>When the straps had hung down after a take from lying (pickupClock time), or infinity while they unfold.</summary>
+    float pickupHungAt = float.PositiveInfinity;
+    /// <summary>How far the held harness lies down now (0 upright, 1 lying as the heap), eased while picking up.</summary>
+    float heldLie;
 
     readonly int[] previous = new int[2];
     readonly int[] now = new int[2];
@@ -133,6 +161,8 @@ public class HarnessGrab : MonoBehaviour
     float settleClock;
     /// <summary>The held harness's upright pose in the hand last placed (its heading, for a fall).</summary>
     Quaternion heldUpright = Quaternion.identity;
+    /// <summary>The held harness's pose in the hand before the inward lean (its heading and turn); for tests.</summary>
+    public Quaternion HeldUpright => heldUpright;
     float restClock;
     Vector3 settleFrom;
     /// <summary>The straps were laid in their folded shape by the put back (cleared when the harness is taken again).</summary>
@@ -156,6 +186,8 @@ public class HarnessGrab : MonoBehaviour
     /// <summary>The held harness (v3), or null: then the resting model is carried.</summary>
     public Transform HeldModel { get => heldModel; set { heldModel = value; initialized = false; } }
     public GuidedActions Actions { get => actions; set => actions = value; }
+    /// <summary>The trainee's head (the eye): the held harness turns its back to it. The guided actions' head unless set (tests).</summary>
+    public Transform Head { get => head != null ? head : actions != null ? actions.Head : null; set => head = value; }
     public Transform StartSpot { get => startSpot; set => startSpot = value; }
     public PlankMotion Plank { get => plank; set => plank = value; }
 
@@ -389,6 +421,7 @@ public class HarnessGrab : MonoBehaviour
         toStreet = false;
         onPlank = false;
         lastClock = float.NaN;
+        pickupClock = float.PositiveInfinity;
         Current = Pose.Resting;
         if (harness == null) return;
         harness.localPosition = restLocalPosition;
@@ -549,6 +582,8 @@ public class HarnessGrab : MonoBehaviour
 
     void Take(int side, int mask, HandFrame frame)
     {
+        // Lying (put back or fallen) before this take: the straps lie folded or spread out.
+        bool fromLying = Current == Pose.Resting || Current == Pose.Lying || Current == Pose.Settling;
         // Taken over by the other hand: the first must let go before it can take it back.
         if (holder >= 0 && holder != side) mustLift[holder] = true;
         holder = side;
@@ -567,15 +602,18 @@ public class HarnessGrab : MonoBehaviour
                 SetShown(false);
                 SetHeldShown(true);
                 heldForward = Vector3.zero;
+                pickupClock = float.PositiveInfinity;
                 PlaceHeld(frame, Cfg);
                 straps?.Reset();
             }
             else
             {
-                // Taken up again where it lay: the grip comes to the palm and the straps come along with the harness.
+                // Taken up again where it lay: the grip comes to the palm and the straps come along with the harness,
+                // then unfold and hang down slowly (PickupStrapSpeed).
+                if (fromLying) { pickupClock = 0f; pickupHungAt = float.PositiveInfinity; }
                 Vector3 fromPosition = heldModel.position;
                 Quaternion fromRotation = heldModel.rotation;
-                PlaceHeld(frame, Cfg);
+                PlaceHeld(frame, Cfg, 0f);
                 straps?.Carry(fromPosition, fromRotation, true, true);
             }
             return;
@@ -596,7 +634,7 @@ public class HarnessGrab : MonoBehaviour
                 Vector3 before = heldGrip.position;
                 Vector3 fromPosition = heldModel.position;
                 Quaternion fromRotation = heldModel.rotation;
-                PlaceHeld(frame, c);
+                PlaceHeld(frame, c, dt);
                 // The hand jumped (tracking lost and found far away): the straps start again hanging, not flung.
                 if ((heldGrip.position - before).sqrMagnitude > JumpDistance * JumpDistance) straps?.Reset();
                 // The hand's turn snapped: the straps go round with it.
@@ -613,25 +651,47 @@ public class HarnessGrab : MonoBehaviour
 
     /// <summary>
     /// The held harness on the hand: its GripPoint at the palm centre (kept GripClearance above the surface under it),
-    /// upright, the yaw from the hand's fingers, its back towards the trainee and turned harnessHeldTurn round.
+    /// upright, its back towards the eye (else along the hand's fingers) and turned harnessHeldTurn round.
     /// </summary>
-    void PlaceHeld(HandFrame frame, PrototypeSettings c)
+    void PlaceHeld(HandFrame frame, PrototypeSettings c, float dt = -1f)
     {
-        Vector3 fingers = Flat(frame.Forward);
-        if (fingers == Vector3.zero) fingers = Flat(-frame.PalmNormal);
-        // Fingers straight up or down: keep the last heading rather than spin.
-        if (fingers != Vector3.zero && (heldForward == Vector3.zero || Mathf.Abs(frame.Forward.y) < 0.97f)) heldForward = fingers;
+        var eye = Head;
+        Vector3 away = Vector3.zero;
+        if (eye != null)
+        {
+            Vector3 d = frame.PalmCentre - eye.position;
+            d.y = 0f;
+            if (d.magnitude >= FacingMinReach) away = d.normalized;
+        }
+        if (away != Vector3.zero) heldForward = away;
+        else
+        {
+            Vector3 fingers = Flat(frame.Forward);
+            if (fingers == Vector3.zero) fingers = Flat(-frame.PalmNormal);
+            // Fingers straight up or down: keep the last heading rather than spin. Right under the eye with a heading
+            // from it already: keep that one.
+            if (fingers != Vector3.zero && (heldForward == Vector3.zero || (eye == null && Mathf.Abs(frame.Forward.y) < 0.97f)))
+                heldForward = fingers;
+        }
         if (heldForward == Vector3.zero) heldForward = Flat(heldModel.forward) != Vector3.zero ? Flat(heldModel.forward) : Vector3.forward;
         float turn = (holder == 0 ? -1f : 1f) * c.harnessHeldTurn;
         Quaternion upright = Quaternion.AngleAxis(turn, Vector3.up) * Quaternion.LookRotation(heldForward, Vector3.up);
+        // With the eye known, the lower end leans towards the body's middle (left for the right hand), round the grip.
+        Quaternion hang = eye != null && heldForward != Vector3.zero
+            ? Quaternion.AngleAxis((holder == 0 ? 1f : -1f) * c.harnessHeldLean, heldForward) * upright
+            : upright;
         Vector3 grip = frame.PalmCentre;
         float surface = SurfaceUnder(grip, out _);
         if (grip.y < surface + GripClearance) grip.y = surface + GripClearance;
         // Low over a surface (taking it off the heap, lowering it) it lies down the way the heap lies, so its back pad
         // does not stand in the pallets: fully flat at GripClearance, upright from LowHang up.
         float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((surface + LowHang - grip.y) / (LowHang - GripClearance)));
+        // Taken up again from lying: it rises at most PickupTiltRate (lowering it again follows at once); else at once.
+        bool easing = dt >= 0f && Current == Pose.Held && pickupClock < PickupSlowMax + PickupEaseOut;
+        heldLie = easing ? (t < heldLie ? Mathf.MoveTowards(heldLie, t, PickupTiltRate * dt) : t) : t;
+        t = heldLie;
         heldUpright = upright;
-        Quaternion rotation = t <= 0f ? upright : Quaternion.Slerp(upright, HeldLying(FlatRotation(HeapAsHeld(upright))), t);
+        Quaternion rotation = t <= 0f ? hang : Quaternion.Slerp(hang, HeldLying(FlatRotation(HeapAsHeld(upright))), t);
         SetHeldGrip(grip, rotation);
     }
 
@@ -650,10 +710,32 @@ public class HarnessGrab : MonoBehaviour
         straps.MaxBend = c.harnessStrapBend;
         // Laid down by the film (settling, then lying there, or landed from a fall): slow straps; in the hand and falling, free.
         bool laidDown = Current == Pose.Settling || Current == Pose.Resting || Current == Pose.Lying;
-        straps.SpeedLimit = laidDown ? LaidDownStrapSpeed : float.PositiveInfinity;
+        float limit = laidDown ? LaidDownStrapSpeed : float.PositiveInfinity;
+        bool pickingUp = Current == Pose.Held && pickupClock < PickupSlowMax + PickupEaseOut
+                         && pickupClock < pickupHungAt + PickupEaseOut;
+        straps.SpeedLimitRelative = pickingUp;
+        if (pickingUp)
+        {
+            pickupClock += dt;
+            if (float.IsPositiveInfinity(pickupHungAt) && (StrapsHung() || pickupClock >= PickupSlowMax)) pickupHungAt = pickupClock;
+            // Slow while the straps unfold and come down, then the limit grows to the free swing's cap (3 m/s) and goes.
+            float ease = float.IsPositiveInfinity(pickupHungAt) ? 0f : Mathf.Clamp01((pickupClock - pickupHungAt) / PickupEaseOut);
+            limit = ease >= 1f ? float.PositiveInfinity : Mathf.Lerp(PickupStrapSpeed, 3f, ease * ease);
+        }
+        straps.SpeedLimit = limit;
         // Leg loops lying across their bones rest on the surface (out of the hand only).
         straps.UseReach = laidDown || Current == Pose.Falling;
         straps.Tick(dt);
+    }
+
+    /// <summary>True when every strap point is within PickupHungDistance of where it hangs at rest.</summary>
+    bool StrapsHung()
+    {
+        float limit = PickupHungDistance * PickupHungDistance;
+        for (int k = 0; k < straps.ChainCount; k++)
+            for (int i = 1; i < straps.PointCount(k); i++)
+                if ((straps.Point(k, i) - straps.RestPoint(k, i)).sqrMagnitude > limit) return false;
+        return true;
     }
 
     /// <summary>

@@ -192,6 +192,10 @@ public class PrototypeSettings : ScriptableObject
     [Tooltip("Held (harness v3): it hangs from the hand upright, its back turned towards the trainee and then this far " +
              "round about the vertical, so it reads as a 3D object, degrees. [test]")]
     public float harnessHeldTurn = 35f;
+    [Tooltip("Held (harness v3), with the head known: its lower end leans this far towards the body's middle (about the " +
+             "eye-to-palm heading, round the grip), so at a natural hold it hangs beside the forearm instead of behind it " +
+             "from the eye (2026-12-22), degrees. 0: straight down. [test]")]
+    public float harnessHeldLean = 20f;
     [Tooltip("Strap swing: velocity kept per second (damping, exponential); lower settles faster. [test]")]
     public float harnessStrapDamping = 5f;
     [Tooltip("Strap swing: pull of each strap point back to its hanging shape, per second. [test]")]
