@@ -43,7 +43,52 @@ public static class SceneSnapshots
         // Starting at x = 10 leaves out everything nearer the camera, so the cut runs just beside the plank.
         Shoot("12_section_side", new Vector3(10f, 12f, 45f), Quaternion.Euler(0f, -90f, 0f), orthoSize: 42f);
         FilmMoments();
+        WheelFrames();
         Debug.Log("[Snapshots] Done: " + Path.GetFullPath(OutputFolder));
+    }
+
+    /// <summary>Only the turning-wheel frames: -executeMethod SceneSnapshots.RunWheels (scene not saved).</summary>
+    public static void RunWheels()
+    {
+        EditorSceneManager.OpenScene(SiteGreyboxBuilder.ScenePath, OpenSceneMode.Single);
+        Directory.CreateDirectory(OutputFolder);
+        Random.InitState(1234);
+        foreach (var traffic in Object.FindObjectsByType<StreetTraffic>(FindObjectsSortMode.None)) traffic.Prewarm();
+        Shoot("00_warmup_discard", new Vector3(0f, EyeHeight, -0.6f), Quaternion.Euler(5f, 0f, 0f));
+        WheelFrames();
+    }
+
+    /// <summary>
+    /// One plank-street car driven on by three frames at 72 fps and 9 m/s (12.5 cm a frame), its wheels turned by its
+    /// own WheelSpin as in play: wheels_0 .. wheels_2, the camera beside the front wheel moving with the car. 23.5
+    /// degrees a frame, under half the five-spoke period, so the turn reads one way.
+    /// </summary>
+    static void WheelFrames()
+    {
+        WheelSpin target = null;
+        foreach (var spin in Object.FindObjectsByType<WheelSpin>(FindObjectsSortMode.None))
+            if (spin.gameObject.activeInHierarchy && spin.GetComponentInParent<StreetTraffic>() != null) { target = spin; break; }
+        if (target == null) { Debug.LogWarning("[Snapshots] No moving car with WheelSpin for the wheel frames."); return; }
+        var car = target.transform;
+        Vector3 savedPosition = car.position;
+        Quaternion savedRotation = car.rotation;
+        target.Advance();
+        const float step = 9f / 72f;
+        for (int frame = 0; frame < 3; frame++)
+        {
+            if (frame > 0)
+            {
+                car.position += car.forward * step;
+                target.Advance();
+            }
+            Vector3 wheel = target.Wheel(0).position;
+            Vector3 from = wheel + car.right * 2.2f + car.forward * 0.5f + Vector3.up * 0.35f;
+            Shoot($"wheels_{frame}", from, Quaternion.LookRotation(wheel - from));
+            Debug.Log($"[Snapshots] wheels_{frame}: {HierarchyPath(car)} front axle at {target.Angle(0):0.0} deg, rear {target.Angle(1):0.0} deg, " +
+                      $"rolling radius {target.Radius(0):0.000} m");
+        }
+        car.SetPositionAndRotation(savedPosition, savedRotation);
+        for (int i = 0; i < target.Count; i++) target.Wheel(i).localRotation = Quaternion.identity;
     }
 
     /// <summary>
@@ -354,6 +399,249 @@ public static class SceneSnapshots
         Shoot("audit_09_plan_mainroad_east", new Vector3(45f, 80f, 20f), Quaternion.Euler(90f, 0f, 0f), orthoSize: 24f);
         Shoot("audit_10_plan_back_streets", new Vector3(0f, 80f, -30f), Quaternion.Euler(90f, 0f, 0f), orthoSize: 24f);
         Debug.Log("[Snapshots] Audit done: " + Path.GetFullPath(OutputFolder));
+    }
+
+    /// <summary>
+    /// The vehicles' environment reflection before and after (VehicleReflection), in one process with the same traffic:
+    /// each view rendered with the vehicle materials on the plain shader (reflect_before_*) and on the vehicle shader
+    /// (reflect_after_*), plus one pair with the vertigo stretch at 1.6. A mask render per view (vehicles unlit magenta)
+    /// tells which pixels are vehicles: the log gives the share of the frame they cover (the pixels that pay for the
+    /// term) and how many changed pixels lie outside them (should be 0: no other material changed). Writes
+    /// reflect_sheet.png (rows in the logged order, before left) and logs the cost. Scene and materials are not saved.
+    /// Run with -executeMethod SceneSnapshots.RunReflectionCompare.
+    /// </summary>
+    public static void RunReflectionCompare()
+    {
+        EditorSceneManager.OpenScene(SiteGreyboxBuilder.ScenePath, OpenSceneMode.Single);
+        Directory.CreateDirectory(OutputFolder);
+        Random.InitState(1234);   // the same traffic as Run
+        foreach (var traffic in Object.FindObjectsByType<StreetTraffic>(FindObjectsSortMode.None)) traffic.Prewarm();
+        var vehicleShader = Shader.Find(VehicleReflection.ShaderName);
+        var plainShader = Shader.Find(VehicleReflection.PlainShaderName);
+        var materials = new System.Collections.Generic.HashSet<Material>();
+        var renderers = new System.Collections.Generic.List<Renderer>();
+        foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            bool uses = false;
+            foreach (var m in r.sharedMaterials)
+                if (m != null && m.shader == vehicleShader) { materials.Add(m); uses = true; }
+            if (uses) renderers.Add(r);
+        }
+        if (materials.Count == 0) { Debug.LogError("[Snapshots] No material on " + VehicleReflection.ShaderName + ": build the scene with VehicleKit.EnvironmentReflection on."); return; }
+        Debug.Log($"[Snapshots] reflect: {materials.Count} vehicle materials, {renderers.Count} renderers");
+
+        Vector3 start = new Vector3(0f, EyeHeight, -0.6f), plank = new Vector3(0f, EyeHeight, 0.5f);
+        var views = new System.Collections.Generic.List<(string name, Vector3 position, Quaternion rotation, float vertigo)>
+        {
+            // The plank-down views with the staged v7 silver sedan under the plank (traffic is not repeatable).
+            ("02_start_down_at_edge_staged", start, Quaternion.Euler(50f, 0f, 0f), 0f),
+            ("03_s0.5_down_staged", plank, Quaternion.Euler(70f, 0f, 0f), 0f),
+            ("04_s1.5_down_staged", new Vector3(0f, EyeHeight, 1.5f), Quaternion.Euler(80f, 10f, 0f), 0f),
+        };
+        // The nearest full-detail car on the street (as 19_car_close in Run): from the street and from the plank.
+        MeshRenderer nearestCar = null;
+        float best = float.MaxValue;
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            if (r.name != "Body" || !r.gameObject.activeInHierarchy || r.sharedMaterial == null || !r.sharedMaterial.name.StartsWith("Vehicle")) continue;
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null || mf.sharedMesh.triangles.Length / 3 < 1500) continue;
+            float dist = new Vector2(r.transform.position.x, r.transform.position.z - 8f).magnitude;
+            if (dist < best) { best = dist; nearestCar = r; }
+        }
+        if (nearestCar != null)
+        {
+            var car = nearestCar.transform;
+            Vector3 c = car.position + Vector3.up * 0.8f;
+            Vector3 from = c + car.right * 3.6f + car.forward * 2.2f + Vector3.up * 0.7f;
+            views.Add(("19_car_close", from, Quaternion.LookRotation(c - from), 0f));
+            views.Add(("19_car_from_plank", plank, Quaternion.LookRotation(car.position - plank), 0f));
+            Debug.Log($"[Snapshots] reflect: nearest car {HierarchyPath(car)} ({nearestCar.sharedMaterial.name}) at {car.position}");
+        }
+        // Fixed staging, independent of where the traffic happens to be: one car of each look (v7 silver, black and
+        // white sedans, the v6 palette hatchback) placed in turn in the plank street under the plank (x 4, z 3, heading
+        // east, like the traffic there), seen from the street and from the plank. Traffic within 8 m is hidden meanwhile.
+        Vector3 spotPosition = new Vector3(4f, -9f, 3f);
+        Quaternion spotRotation = Quaternion.Euler(0f, 90f, 0f);
+        var stageModels = new System.Collections.Generic.List<string> { "Sedan_silver", "Sedan_black", "Sedan_white" };
+        var hatchbacks = VehicleKit.Names(VehicleKit.Kind.Hatchback);
+        string hatch = hatchbacks.Find(n => n.Contains("red")) ?? (hatchbacks.Count > 0 ? hatchbacks[0] : null);
+        if (hatch != null) stageModels.Add(hatch);
+        var staged = new System.Collections.Generic.List<(string name, GameObject car)>();
+        foreach (var model in stageModels)
+        {
+            if (!File.Exists($"{VehicleKit.Folder}/{model}.fbx")) { Debug.Log("[Snapshots] reflect: no model " + model); continue; }
+            var go = new GameObject("ReflectStage_" + model);
+            go.AddComponent<MeshFilter>().sharedMesh = VehicleKit.Mesh(model);
+            var material = VehicleKit.Material(model);
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            go.transform.SetPositionAndRotation(spotPosition, spotRotation);
+            go.SetActive(false);
+            materials.Add(material);
+            renderers.Add(go.GetComponent<MeshRenderer>());
+            staged.Add((model, go));
+        }
+        var nearSpot = new System.Collections.Generic.List<Renderer>();
+        foreach (var r in renderers)
+            if (r.enabled && r.GetComponentInParent<StreetTraffic>(true) != null && Vector3.Distance(r.bounds.center, spotPosition) < 8f) nearSpot.Add(r);
+        views.Add(("19_street_wide", new Vector3(-30f, -4f, 22f), Quaternion.LookRotation(new Vector3(1f, -0.14f, 0f)), 0f));
+        views.Add(("03_s0.5_down_vertigo1.6_staged", plank, Quaternion.Euler(70f, 0f, 0f), 1.6f));
+        int stagedFrom = views.Count;
+        {
+            Vector3 c = spotPosition + Vector3.up * 0.8f;
+            Vector3 right = spotRotation * Vector3.right, forward = spotRotation * Vector3.forward;
+            Vector3 from = c + right * 3.6f + forward * 2.2f + Vector3.up * 0.7f;
+            foreach (var st in staged)
+            {
+                views.Add(($"19_stage_{st.name}_close", from, Quaternion.LookRotation(c - from), 0f));
+                views.Add(($"19_stage_{st.name}_from_plank", plank, Quaternion.LookRotation(spotPosition + Vector3.up * 0.7f - plank), 0f));
+            }
+        }
+
+        int vertigoId = Shader.PropertyToID("_VertigoScale");
+        float vertigoWas = Shader.GetGlobalFloat(vertigoId);
+        // Mask on the plain vertigo shader, so it follows the vertigo stretch like the vehicles.
+        var mask = new Material(plainShader) { name = "ReflectMask" };
+        mask.SetColor("_BaseColor", Color.magenta);
+        mask.EnableKeyword("_EMISSION");
+        mask.SetColor("_EmissionColor", Color.magenta);
+        bool asyncWas = ShaderUtil.allowAsyncCompilation;
+        ShaderUtil.allowAsyncCompilation = false;   // no placeholder shader in the first render of a state
+        var savedMaterials = new System.Collections.Generic.List<Material[]>();
+        foreach (var r in renderers) savedMaterials.Add(r.sharedMaterials);
+        const int W = 1280, H = 960;
+        var sheet = new Texture2D(W, H / 2 * views.Count, TextureFormat.RGB24, false);
+        try
+        {
+            foreach (var m in materials) m.shader = plainShader;
+            Grab(plank, Quaternion.Euler(70f, 0f, 0f));   // warm-up, both states
+            foreach (var m in materials) m.shader = vehicleShader;
+            Grab(plank, Quaternion.Euler(70f, 0f, 0f));
+            for (int v = 0; v < views.Count; v++)
+            {
+                var (name, position, rotation, vertigo) = views[v];
+                Shader.SetGlobalFloat(vertigoId, vertigo);
+                int stageIndex = v >= stagedFrom ? (v - stagedFrom) / 2 : name.EndsWith("_staged") ? 0 : -1;
+                for (int i = 0; i < staged.Count; i++) staged[i].car.SetActive(i == stageIndex);
+                foreach (var r in nearSpot) r.enabled = stageIndex < 0;
+                foreach (var m in materials) m.shader = plainShader;
+                var before = Grab(position, rotation);
+                foreach (var m in materials) m.shader = vehicleShader;
+                var after = Grab(position, rotation);
+                for (int i = 0; i < renderers.Count; i++)
+                {
+                    var masked = new Material[savedMaterials[i].Length];
+                    for (int k = 0; k < masked.Length; k++) masked[k] = mask;
+                    renderers[i].sharedMaterials = masked;
+                }
+                var masks = Grab(position, rotation);
+                for (int i = 0; i < renderers.Count; i++) renderers[i].sharedMaterials = savedMaterials[i];
+
+                int vehicle = 0, changed = 0, outside = 0, maxOutside = 0, outsideAtEdge = 0;
+                double lumBefore = 0, lumAfter = 0;
+                for (int i = 0; i < before.Length; i++)
+                {
+                    bool isVehicle = MaxDiff(before[i], masks[i]) > 8;
+                    int d = MaxDiff(before[i], after[i]);
+                    if (isVehicle)
+                    {
+                        vehicle++;
+                        lumBefore += Luma(before[i]);
+                        lumAfter += Luma(after[i]);
+                    }
+                    if (d > 2) { changed++; if (!isVehicle) { outside++; maxOutside = Mathf.Max(maxOutside, d); if (NearMask(before, masks, i, W, H)) outsideAtEdge++; } }
+                }
+                Save($"reflect_before_{name}", before, W, H);
+                Save($"reflect_after_{name}", after, W, H);
+                for (int y = 0; y < H / 2; y++)
+                    for (int x = 0; x < W / 2; x++)
+                    {
+                        int row = (views.Count - 1 - v) * (H / 2) + y;   // first view at the top
+                        sheet.SetPixel(x, row, Half(before, x, y, W));
+                        sheet.SetPixel(W / 2 + x, row, Half(after, x, y, W));
+                    }
+                Debug.Log($"[Snapshots] reflect {v + 1}. {name}: vehicles cover {vehicle * 100f / before.Length:0.00} % of the frame; " +
+                          $"{changed} pixels changed, {outside} of them outside the vehicles (max step {maxOutside}/255, {outsideAtEdge} within 2 px of a vehicle pixel); " +
+                          $"mean vehicle luma {(vehicle > 0 ? lumBefore / vehicle : 0):0.0} -> {(vehicle > 0 ? lumAfter / vehicle : 0):0.0} /255");
+            }
+        }
+        finally
+        {
+            Shader.SetGlobalFloat(vertigoId, vertigoWas);
+            ShaderUtil.allowAsyncCompilation = asyncWas;
+            foreach (var r in nearSpot) if (r != null) r.enabled = true;
+            foreach (var st in staged) if (st.car != null) Object.DestroyImmediate(st.car);
+            var cube = AssetDatabase.LoadAssetAtPath<Cubemap>(VehicleReflection.CubemapPath);
+            foreach (var m in materials) { m.shader = vehicleShader; m.SetTexture(VehicleReflection.CubeProperty, cube); }
+            for (int i = 0; i < renderers.Count; i++) if (renderers[i] != null) renderers[i].sharedMaterials = savedMaterials[i];
+            Object.DestroyImmediate(mask);
+        }
+        sheet.Apply();
+        File.WriteAllBytes(Path.Combine(OutputFolder, "reflect_sheet.png"), sheet.EncodeToPNG());
+        Object.DestroyImmediate(sheet);
+        VehicleReflection.LogCost();
+        Debug.Log("[Snapshots] reflect done: " + Path.GetFullPath(OutputFolder));
+    }
+
+    /// <summary>True when a vehicle pixel (mask differs from before) lies within 2 px of pixel i.</summary>
+    static bool NearMask(Color32[] before, Color32[] masks, int i, int width, int height)
+    {
+        int x = i % width, y = i / width;
+        for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+                int j = ny * width + nx;
+                if (MaxDiff(before[j], masks[j]) > 8) return true;
+            }
+        return false;
+    }
+
+    static int MaxDiff(Color32 a, Color32 b) => Mathf.Max(Mathf.Abs(a.r - b.r), Mathf.Max(Mathf.Abs(a.g - b.g), Mathf.Abs(a.b - b.b)));
+    static float Luma(Color32 c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+
+    static Color Half(Color32[] p, int x, int y, int width)
+    {
+        Color sum = (Color)p[(2 * y) * width + 2 * x] + (Color)p[(2 * y) * width + 2 * x + 1]
+                  + (Color)p[(2 * y + 1) * width + 2 * x] + (Color)p[(2 * y + 1) * width + 2 * x + 1];
+        return sum * 0.25f;
+    }
+
+    /// <summary>The same camera as Shoot (90 degrees, 1280 x 960, fog-coloured background), returned as pixels.</summary>
+    static Color32[] Grab(Vector3 position, Quaternion rotation)
+    {
+        var go = new GameObject("SnapshotCamera");
+        var camera = go.AddComponent<Camera>();
+        go.transform.SetPositionAndRotation(position, rotation);
+        camera.fieldOfView = 90f;
+        camera.nearClipPlane = 0.05f;
+        camera.farClipPlane = 450f;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = RenderSettings.fogColor;
+        var rt = new RenderTexture(1280, 960, 24);
+        camera.targetTexture = rt;
+        camera.Render();
+        RenderTexture.active = rt;
+        var texture = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+        texture.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+        texture.Apply();
+        RenderTexture.active = null;
+        var pixels = texture.GetPixels32();
+        camera.targetTexture = null;
+        Object.DestroyImmediate(texture);
+        Object.DestroyImmediate(rt);
+        Object.DestroyImmediate(go);
+        return pixels;
+    }
+
+    static void Save(string name, Color32[] pixels, int width, int height)
+    {
+        var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        File.WriteAllBytes(Path.Combine(OutputFolder, name + ".png"), texture.EncodeToPNG());
+        Object.DestroyImmediate(texture);
     }
 
     static string HierarchyPath(Transform t) => t.parent == null ? t.name : HierarchyPath(t.parent) + "/" + t.name;
