@@ -55,7 +55,20 @@ public static class VehicleKit
     public static Mesh Mesh(string name) => models.Mesh(name);
     /// <summary>The far version (about 15 % of the triangles), for parked rows, side streets and the main road.</summary>
     public static Mesh FarMesh(string name) => File.Exists($"{Folder}/LOD1/{name}.fbx") ? models.Mesh("LOD1/" + name) : models.Mesh(name);
-    public static Material Material() => models.Material();
+    /// <summary>The palette vehicles' shared material (hatchbacks, vans, box trucks).</summary>
+    public static Material Material()
+    {
+        var material = models.Material();
+        VehicleReflection.Apply(material);
+        return material;
+    }
+
+    /// <summary>
+    /// The one switch for the vehicles' environment reflection on paint and glass (VehicleReflection; cubemap
+    /// Assets/Materials/Site/Generated/VehicleEnvironment.png). false: the next scene build puts every vehicle material
+    /// back on the plain Simple Lit Vertigo shader, exactly as before the term existed.
+    /// </summary>
+    public static bool EnvironmentReflection = true;
 
     // ---- Wheeled versions (Tools/Blender/vehicle_wheels.py): moving near vehicles only ----
     // The same model split into a body and one mesh per axle (pivot on the axle line), in Wheeled/<name>.fbx, with the
@@ -126,7 +139,7 @@ public static class VehicleKit
     public static Material Material(string model)
     {
         string texturePath = $"{Folder}/{model}.png";
-        if (!File.Exists(texturePath)) return models.Material();
+        if (!File.Exists(texturePath)) return Material();
         if (textured.TryGetValue(model, out var cached) && cached != null) return cached;
         ConfigureTexture(texturePath);
         var shader = Shader.Find("WorkingAtHeight/Simple Lit Vertigo");
@@ -150,6 +163,7 @@ public static class VehicleKit
         material.EnableKeyword("_GLOSSINESS_FROM_BASE_ALPHA");
         material.SetTexture("_BumpMap", null);
         material.DisableKeyword("_NORMALMAP");
+        VehicleReflection.Apply(material);
         EditorUtility.SetDirty(material);
         textured[model] = material;
         return material;

@@ -141,6 +141,56 @@ void InitializeBakedGIData(Varyings input, inout InputData inputData)
 #endif
 }
 
+#if defined(WAH_VEHICLE_REFLECTION)
+// Cheap environment reflection for the vehicles only (WorkingAtHeight/Simple Lit Vertigo Vehicle defines
+// WAH_VEHICLE_REFLECTION; the plain shader compiles none of this). One small static cubemap captured from the street
+// (VehicleReflection.Capture), sampled along the reflected view ray, its mip chosen by smoothness, mixed in with a
+// Schlick-style Fresnel. Fragment only: the vertigo stretch in the vertex stage is untouched.
+// The texture is a material property (not in UnityPerMaterial), the strengths are constants, so the SRP Batcher
+// layout stays that of SimpleLitInput.hlsl.
+TEXTURECUBE(_VehicleEnvCube);
+SAMPLER(sampler_VehicleEnvCube);
+
+// Reflectance at normal incidence (F0) and its cap at grazing angles. From the plank roofs and bonnets are seen
+// near-normal, so F0 carries most of the look; the cap keeps edge-on panels and the insides of wheel arches from
+// turning into mirrors (the scene has no reflection occlusion). Glass gets the stronger pair.
+#define WAH_VEHICLE_F0_PAINT 0.05
+#define WAH_VEHICLE_F0_GLASS 0.10
+#define WAH_VEHICLE_GRAZING_PAINT 0.25
+#define WAH_VEHICLE_GRAZING_GLASS 0.5
+
+half3 VehicleReflection(half3 color, SurfaceData surfaceData, InputData inputData)
+{
+    // Smoothness straight from the base-map alpha (surfaceData.alpha is that alpha on opaque materials), not
+    // surfaceData.smoothness: the vehicle materials set _SpecularHighlights = 1, which URP's SimpleLit validation reads
+    // as "no specular" and so strips _SPECULAR_COLOR and _GLOSSINESS_FROM_BASE_ALPHA, leaving smoothness at 1 everywhere.
+    half smoothness = surfaceData.alpha;
+    // Base-map alpha is smoothness: tyres 0.2, plastic 0.35, plates 0.4, trim 0.6 get nothing; paint (0.75-0.88),
+    // glass, chrome and lamps get the full term. A ramp, not a threshold: ASTC blurs the alpha.
+    half shine = saturate((smoothness - 0.6h) * 4.0h);
+    // Two texture schemes, told apart by the base map's width (no extra material value: the SRP Batcher layout stays):
+    // the v6 palette (64 px, exact cells: paint 0.75-0.82, glass 0.86, no baked AO) and the v7 textures (1024 px: paint
+    // 0.85, black paint 0.88, glass 0.92, AO baked into the albedo). Chrome and lamps (0.90-0.95) count as glass in
+    // both, which suits them.
+    half palette = step(_BaseMap_TexelSize.z, 256.0);
+    half glass = lerp(saturate((smoothness - 0.885h) * 40.0h), saturate((smoothness - 0.84h) * 50.0h), palette);
+    // v7: the albedo carries the baked ambient occlusion, so dark paint texels are mostly cavities (wheel arches, gaps,
+    // the underside), which must not pick up the sky; black v7 paint reflects about half. Glass and the palette
+    // (no AO) are exempt.
+    half occlusion = lerp(saturate(Luminance(surfaceData.albedo) * 10.0h), 1.0h, max(glass, palette));
+    half f0 = lerp(WAH_VEHICLE_F0_PAINT, WAH_VEHICLE_F0_GLASS, glass);
+    half grazing = lerp(WAH_VEHICLE_GRAZING_PAINT, WAH_VEHICLE_GRAZING_GLASS, glass);
+    half nv = saturate(dot(inputData.normalWS, inputData.viewDirectionWS));
+    half k = (f0 + (grazing - f0) * Pow4(1.0h - nv)) * shine * occlusion;
+    half3 r = reflect(-inputData.viewDirectionWS, inputData.normalWS);
+    half mip = PerceptualRoughnessToMipmapLevel(1.0h - smoothness);
+    half3 env = SAMPLE_TEXTURECUBE_LOD(_VehicleEnvCube, sampler_VehicleEnvCube, r, mip).rgb;
+    // Mixed, not added: what the coat reflects it does not pass to the paint underneath (no HDR, so white roofs keep
+    // from clipping).
+    return lerp(color, env, k);
+}
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 //                  Vertex and Fragment functions                            //
 ///////////////////////////////////////////////////////////////////////////////
@@ -231,6 +281,10 @@ void LitPassFragmentSimple(
     InitializeBakedGIData(input, inputData);
 
     half4 color = UniversalFragmentBlinnPhong(inputData, surfaceData);
+#if defined(WAH_VEHICLE_REFLECTION)
+    // Before the fog, so the dark-fog vertigo variant still swallows the cars.
+    color.rgb = VehicleReflection(color.rgb, surfaceData, inputData);
+#endif
     color.rgb += surfaceData.albedo * _LightningFlash;
     color.rgb = MixFog(color.rgb, inputData.fogCoord);
     color.a = OutputAlpha(color.a, IsSurfaceTypeTransparent(_Surface));
