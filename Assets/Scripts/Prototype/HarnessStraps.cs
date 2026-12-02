@@ -41,6 +41,8 @@ public class HarnessStraps
     readonly Vector3[][] restPoint;   // in frame space
     readonly float[][] length;
     readonly Vector3[][] point, previous, stepStart;
+    /// <summary>How far each chain's top point (on Root) moved in the step, for SpeedLimitRelative.</summary>
+    readonly Vector3[] topMove;
     readonly bool[][] contact;
     /// <summary>Per bone, in its own space: the normal of the plane its webbing spreads in about its axis (zero: unknown).</summary>
     readonly Vector3[][] flatNormal;
@@ -79,6 +81,11 @@ public class HarnessStraps
     /// push on the straps at once there).
     /// </summary>
     public float SpeedLimit = float.PositiveInfinity;
+    /// <summary>
+    /// SpeedLimit counts only the motion relative to the chain's top point (on Root, the hand) in the step: the straps
+    /// still come along with a hand that lifts them fast, only their own swing is slowed (taken up from lying).
+    /// </summary>
+    public bool SpeedLimitRelative;
     /// <summary>
     /// Points are held up by the webbing reaching below them (leg loops lying on a surface). Off in the hand: there the
     /// straps pile under a moving harness and the hold-up fights the bend limits (bursts of speed).
@@ -119,6 +126,7 @@ public class HarnessStraps
         point = new Vector3[chains][];
         previous = new Vector3[chains][];
         stepStart = new Vector3[chains][];
+        topMove = new Vector3[chains];
         contact = new bool[chains][];
         flatNormal = new Vector3[chains][];
         webHull = new Vector3[chains][][];
@@ -312,6 +320,7 @@ public class HarnessStraps
             var p = point[k];
             var q = previous[k];
             // The top point rides on Root (the hand).
+            topMove[k] = bones[k][0].position - p[0];
             p[0] = q[0] = bones[k][0].position;
             for (int i = 1; i < p.Length; i++)
             {
@@ -343,12 +352,13 @@ public class HarnessStraps
         {
             var p = point[k];
             var q = previous[k];
+            Vector3 carried = SpeedLimitRelative ? topMove[k] : Vector3.zero;
             for (int i = 1; i < p.Length; i++)
             {
-                Vector3 step = p[i] - stepStart[k][i];
+                Vector3 step = p[i] - stepStart[k][i] - carried;
                 if (step.sqrMagnitude > limit * limit)
                 {
-                    p[i] = stepStart[k][i] + step.normalized * limit;
+                    p[i] = stepStart[k][i] + carried + step.normalized * limit;
                     if (CollideAt(k, i, ref p[i])) contact[k][i] = true;
                 }
                 if (contact[k][i]) { q[i] = p[i]; continue; }
@@ -588,6 +598,10 @@ public class HarnessStraps
         {
             var p = point[k];
             var q = previous[k];
+            // The top point too (it is put back on Root at the next step anyway), so that step's top move (SpeedLimitRelative)
+            // is the hand's own motion, not the carry.
+            p[0] = to + turn * (p[0] - pivot);
+            q[0] = to + turn * (q[0] - pivot);
             for (int i = 1; i < p.Length; i++)
             {
                 // Webbing lying on a surface stays where it lies (friction); the rest is carried.
