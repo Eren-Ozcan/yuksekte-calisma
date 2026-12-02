@@ -9,6 +9,8 @@
 #                  mix voice | mix bed: only the narration and placed voices, or only the rest (film_mix_<stem>.wav).
 #   video          vertigo variant comparison videos from the current scene (VertigoVideos.Run, then ffmpeg):
 #                  Logs/video/vertigo_<letter>_<name>.mp4, 1280x720, 30 fps, 14 s.
+#   film           the whole film as one video with its sound, from the current scene (FilmVideo test, then ffmpeg):
+#                  Logs/video/film.mp4, 1280x720, 30 fps, one eye, scripted look, nobody acting.
 # Run from the repo root in Git Bash: Tools/pipeline.sh quick 13_,audit_05
 # Never while the project is open in the Unity editor (the project lock makes batch runs fail).
 set -u
@@ -38,6 +40,18 @@ if [ "$MODE" = mix ]; then
   echo "[pipeline] mix exit $?"
   grep -o 'total="[0-9]*" passed="[0-9]*" failed="[0-9]*"' Logs/AudioMix_results.xml | head -1
   grep -h "\[AudioMix\]" Logs/AudioMix.log
+  exit 0
+fi
+
+if [ "$MODE" = film ]; then
+  timeout 5400 "$U" -batchmode -projectPath . -buildTarget Android -runTests -testPlatform PlayMode \
+    -testFilter FilmVideo -filmVideo -testResults "$W/Logs/FilmVideo_results.xml" -logFile Logs/FilmVideo.log
+  echo "[pipeline] film exit $?"
+  grep -o 'total="[0-9]*" passed="[0-9]*" failed="[0-9]*"' Logs/FilmVideo_results.xml | head -1
+  grep -h "\[FilmVideo\] wrote" Logs/FilmVideo.log
+  ffmpeg -y -loglevel error -framerate 30 -i Logs/video/film/f%05d.jpg -i Logs/video/film/audio.wav \
+    -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest -movflags +faststart \
+    Logs/video/film.mp4 && echo "[pipeline] Logs/video/film.mp4"
   exit 0
 fi
 
