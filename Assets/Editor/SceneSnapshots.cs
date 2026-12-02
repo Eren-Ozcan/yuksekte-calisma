@@ -583,6 +583,152 @@ public static class SceneSnapshots
         Debug.Log("[Snapshots] reflect done: " + Path.GetFullPath(OutputFolder));
     }
 
+    /// <summary>
+    /// Palette materials whose `_SpecularHighlights` is 1: URP's SimpleLit validation reads 1 as "no specular" and strips
+    /// `_SPECULAR_COLOR` and `_GLOSSINESS_FROM_BASE_ALPHA`, so they have had no highlight although the kit code means one
+    /// (the vehicles were fixed on 2026-12-18, VehicleReflection.Apply). For the lead's decision: each view rendered as
+    /// now (spec_before_*) and with copies of those materials set as the vehicles are (value 0, the keywords on, the
+    /// smoothness from the base alpha at full strength; spec_after_*), plus spec_sheet.png (before left). Changed pixels
+    /// and their mean luma are logged per view. Scene and materials are not saved (the copies live only in memory).
+    /// Run with -executeMethod SceneSnapshots.RunSpecularCompare.
+    /// </summary>
+    public static void RunSpecularCompare()
+    {
+        EditorSceneManager.OpenScene(SiteGreyboxBuilder.ScenePath, OpenSceneMode.Single);
+        Directory.CreateDirectory(OutputFolder);
+        Random.InitState(1234);
+        foreach (var traffic in Object.FindObjectsByType<StreetTraffic>(FindObjectsSortMode.None)) traffic.Prewarm();
+        var plain = Shader.Find("WorkingAtHeight/Simple Lit Vertigo");
+        string[] palettes = { "PropsPalette", "ScenePropsPalette", "ScenePropsWind", "HarnessAtlas", "GlovesPalette", "BedroomPalette", "PeoplePalette", "BedroomRug" };
+        var copies = new System.Collections.Generic.Dictionary<Material, Material>();
+        var renderers = new System.Collections.Generic.List<Renderer>();
+        var users = new System.Collections.Generic.Dictionary<string, Renderer>();
+        foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            bool uses = false;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null || m.shader != plain || System.Array.IndexOf(palettes, m.name) < 0) continue;
+                if (!m.HasProperty("_SpecularHighlights") || m.GetFloat("_SpecularHighlights") < 0.5f) continue;
+                if (!copies.ContainsKey(m))
+                {
+                    var c = new Material(m) { name = m.name + "_SpecFix" };
+                    c.SetFloat("_SpecularHighlights", 0f);
+                    c.EnableKeyword("_SPECULAR_COLOR");
+                    bool fromAlpha = m.GetFloat("_SmoothnessSource") > 0.5f;
+                    if (fromAlpha)
+                    {
+                        c.EnableKeyword("_GLOSSINESS_FROM_BASE_ALPHA");
+                        var b = c.GetColor("_BaseColor");
+                        c.SetColor("_BaseColor", new Color(b.r, b.g, b.b, 1f));
+                    }
+                    copies[m] = c;
+                    Debug.Log($"[Snapshots] spec: {m.name}: smoothness from {(fromAlpha ? "the base alpha" : $"_Smoothness {m.GetFloat("_Smoothness"):0.00}")}, " +
+                              $"specular colour {m.GetColor("_SpecColor")}, keywords now [{string.Join(",", m.shaderKeywords)}]");
+                }
+                uses = true;
+                if (r.gameObject.activeInHierarchy && r.enabled && (!users.ContainsKey(m.name) || r.bounds.size.magnitude > users[m.name].bounds.size.magnitude))
+                    users[m.name] = r;
+            }
+            if (uses) renderers.Add(r);
+        }
+        if (copies.Count == 0) { Debug.LogError("[Snapshots] spec: no palette material with _SpecularHighlights 1"); return; }
+
+        Vector3 start = new Vector3(0f, EyeHeight, -0.6f);
+        var views = new System.Collections.Generic.List<(string name, Vector3 position, Quaternion rotation)>
+        {
+            ("20_site_props_left", start, Quaternion.Euler(38f, -65f, 0f)),
+            ("20_site_props_right", start, Quaternion.Euler(38f, 65f, 0f)),
+            ("20_site_props_behind", start, Quaternion.Euler(12f, 180f, 0f)),
+            ("13_street_people_left", new Vector3(-2f, -7.4f, 2f), Quaternion.LookRotation(new Vector3(-10f, -1.2f, 3f))),
+            ("14_street_people_right", new Vector3(2f, -7.4f, 2f), Quaternion.LookRotation(new Vector3(10f, -1.2f, 3f))),
+        };
+        var harness = GameObject.Find("Harness");
+        if (harness != null)
+        {
+            Vector3 h = harness.transform.position, near = h + new Vector3(-0.55f, 0.45f, 0.35f);
+            views.Add(("21_harness_close", near, Quaternion.LookRotation(h + new Vector3(0f, -0.05f, 0f) - near)));
+        }
+        var settings = AssetDatabase.LoadAssetAtPath<PrototypeSettings>("Assets/Settings/PrototypeSettings.asset");
+        var bedSpot = GameObject.Find("BedSpot");
+        if (bedSpot != null && settings != null)
+        {
+            Vector3 eye = bedSpot.transform.position + Vector3.up * settings.bedHeadAboveMattress;
+            views.Add(("17_bedroom_ahead", eye, Quaternion.Euler(16f, 8f, 0f)));
+            views.Add(("17_bedroom_window", eye, Quaternion.Euler(-4f, 40f, 0f)));
+        }
+        // A close look at the biggest visible renderer of each material (gloves and sleeves stay hidden in the editor:
+        // none, unless a kit shows them).
+        foreach (var kv in users)
+        {
+            var b = kv.Value.bounds;
+            float d = Mathf.Clamp(b.size.magnitude * 0.9f, 0.6f, 6f);
+            Vector3 from = b.center + new Vector3(-0.6f, 0.55f, -0.6f).normalized * d;
+            views.Add(($"close_{kv.Key}_{kv.Value.name}", from, Quaternion.LookRotation(b.center - from)));
+            Debug.Log($"[Snapshots] spec: close view of {kv.Key} on {HierarchyPath(kv.Value.transform)}");
+        }
+
+        var saved = new System.Collections.Generic.List<Material[]>();
+        foreach (var r in renderers) saved.Add(r.sharedMaterials);
+        var fixedSets = new System.Collections.Generic.List<Material[]>();
+        foreach (var set in saved)
+        {
+            var f = new Material[set.Length];
+            for (int k = 0; k < set.Length; k++) f[k] = set[k] != null && copies.TryGetValue(set[k], out var c) ? c : set[k];
+            fixedSets.Add(f);
+        }
+        bool asyncWas = ShaderUtil.allowAsyncCompilation;
+        ShaderUtil.allowAsyncCompilation = false;
+        const int W = 1280, H = 960;
+        var sheet = new Texture2D(W, H / 2 * views.Count, TextureFormat.RGB24, false);
+        try
+        {
+            Grab(start, Quaternion.Euler(38f, -65f, 0f));
+            for (int i = 0; i < renderers.Count; i++) renderers[i].sharedMaterials = fixedSets[i];
+            Grab(start, Quaternion.Euler(38f, -65f, 0f));
+            for (int v = 0; v < views.Count; v++)
+            {
+                var (name, position, rotation) = views[v];
+                for (int i = 0; i < renderers.Count; i++) renderers[i].sharedMaterials = saved[i];
+                var before = Grab(position, rotation);
+                for (int i = 0; i < renderers.Count; i++) renderers[i].sharedMaterials = fixedSets[i];
+                var after = Grab(position, rotation);
+                int changed = 0, maxStep = 0;
+                double lumBefore = 0, lumAfter = 0;
+                for (int i = 0; i < before.Length; i++)
+                {
+                    int d = MaxDiff(before[i], after[i]);
+                    if (d <= 2) continue;
+                    changed++;
+                    maxStep = Mathf.Max(maxStep, d);
+                    lumBefore += Luma(before[i]);
+                    lumAfter += Luma(after[i]);
+                }
+                Save($"spec_before_{name}", before, W, H);
+                Save($"spec_after_{name}", after, W, H);
+                for (int y = 0; y < H / 2; y++)
+                    for (int x = 0; x < W / 2; x++)
+                    {
+                        int row = (views.Count - 1 - v) * (H / 2) + y;
+                        sheet.SetPixel(x, row, Half(before, x, y, W));
+                        sheet.SetPixel(W / 2 + x, row, Half(after, x, y, W));
+                    }
+                Debug.Log($"[Snapshots] spec {v + 1}. {name}: {changed * 100f / before.Length:0.00} % of the pixels changed (max step {maxStep}/255), " +
+                          $"mean luma of those {(changed > 0 ? lumBefore / changed : 0):0.0} -> {(changed > 0 ? lumAfter / changed : 0):0.0} /255");
+            }
+        }
+        finally
+        {
+            ShaderUtil.allowAsyncCompilation = asyncWas;
+            for (int i = 0; i < renderers.Count; i++) if (renderers[i] != null) renderers[i].sharedMaterials = saved[i];
+            foreach (var c in copies.Values) Object.DestroyImmediate(c);
+        }
+        sheet.Apply();
+        File.WriteAllBytes(Path.Combine(OutputFolder, "spec_sheet.png"), sheet.EncodeToPNG());
+        Object.DestroyImmediate(sheet);
+        Debug.Log("[Snapshots] spec done: " + Path.GetFullPath(OutputFolder));
+    }
+
     /// <summary>True when a vehicle pixel (mask differs from before) lies within 2 px of pixel i.</summary>
     static bool NearMask(Color32[] before, Color32[] masks, int i, int width, int height)
     {
