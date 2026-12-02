@@ -1285,3 +1285,34 @@ State when paused:
   without it measured 0 changed pixels in `RunReflectionCompare`). Vehicles only; the other palettes still write 1.
   After: EditMode 399/399, PlayMode 54/57 (3 explicit skipped), reflect compare luma e.g. 03_s0.5_down 61 -> 74; the
   Blinn-Phong highlight is barely visible under the overcast light (`Logs/snapshots/spec_fix_compare2.png`).
+
+## 2026-12-22: traffic test isolation, held harness look and pickup, specular preview
+- **`StreetTrafficTests` red now and then (cause):** Site-loading PlayMode fixtures (`Slice3*FilmTests`, the probes) leave
+  `Site.unity` loaded for the fixtures after them, and `StreetTraffic` / `TrafficYield` keep static registries whose
+  gap and yield rules ignore height. Logged inside the run: the traffic test started in the leftover Site with 10
+  `StreetTraffic` and 4 `TrafficYield` live, the Site street 9 m under its road at the origin. That run passed: the
+  failure itself was not reproduced; the mechanism is inferred from this and the 2026-12-18 symptom in
+  `WheelSpinTrafficTests` (fine 5 km out). Fix: `EmptySceneFixture.Enter` (new, PlayMode) in a `UnitySetUp` of both
+  traffic tests: an empty scene, every other scene unloaded; `StreetTrafficTests` asserts no other traffic or people.
+  Run after the three Slice3 film fixtures: both pass.
+- **Held harness look:** its back now faces the eye (head-to-palm heading; the fingers only without a head or within
+  0.12 m of straight under the eye, where it keeps its heading), still turned 35 degrees, and its lower end leans
+  `harnessHeldLean` 20 degrees (new, [test]) towards the body's middle. Probe `03c_natural_hold_pitch35`: it hung behind
+  the forearm (heading from fingers pointing across); now beside it with both loops readable; side view natural.
+  Comparison `Logs/probe/kemer_dogal_tutus.png` (the "before" frame is the 2026-12-17 probe, older arms).
+- **Taken up again from lying:** the straps' own motion is capped at 0.9 m/s relative to the chain tops
+  (`HarnessStraps.SpeedLimitRelative`, new) until every point is within 8 cm of its hanging place (at most 2 s), then
+  freed over 0.6 s; the tip from lying to upright rises at most 1.5 a second (it flipped in about 4 frames). Only after a
+  lying pose (a hand-to-hand takeover is not slowed). Test: still hand 0.90 m/s (was up to 3.02, the cap); lift 0.45 m in
+  0.4 s then hold, fastest point 1.91 m/s (the harness's own carried motion; was 3.02).
+- **`_SpecularHighlights` preview (decision for the lead):** `-executeMethod SceneSnapshots.RunSpecularCompare` renders
+  views with the palette materials as now and with in-memory copies set as the vehicles are (value 0, keywords on,
+  smoothness from the base alpha at full strength). Materials: PropsPalette, ScenePropsPalette, ScenePropsWind,
+  HarnessAtlas, GlovesPalette, BedroomPalette, PeoplePalette, BedroomRug (all saved with no keywords). Visible: a grey
+  sheen on the harness webbing and a plastic-like shine on the jacket's shoulders; streets, buildings and the bedroom
+  barely change (0-5 % of pixels). Sheets `Logs/snapshots/spec_karsilastirma.png`, `spec_yakin.png`. Many non-palette
+  materials (Greybox, CarShadow) also hold 1; not part of the preview.
+- **Tests 2026-12-22:** EditMode 419/420 (before the lean; then `HarnessV3Tests` + `Slice3HarnessTests` 28/28 with it),
+  PlayMode 65 of 69 (4 explicit skipped), `HarnessV3Probe` passed. The one red is older:
+  `Slice3AcceptanceSceneTests.W2_RenderBudget_TheSiteStaysUnder250kTriangles`, site 255,243 triangles (also red in the
+  2026-12-20 run, so at HEAD since the vehicle and body work): not fixed here.
