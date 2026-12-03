@@ -1316,3 +1316,8 @@ State when paused:
   PlayMode 65 of 69 (4 explicit skipped), `HarnessV3Probe` passed. The one red is older:
   `Slice3AcceptanceSceneTests.W2_RenderBudget_TheSiteStaysUnder250kTriangles`, site 255,243 triangles (also red in the
   2026-12-20 run, so at HEAD since the vehicle and body work): not fixed here.
+- **W2 render budget red (cause and fix):** not the scene. Run alone the test counts 247,251 site triangles (the same as
+  `SiteSceneTests.RenderCost`); in its fixture the earlier arm and glove tests pose the body, which builds the skinned
+  copies of the gloves (`GloveCuff.Build`) and legs (`LegKnee.Build`) while their source renderers keep their meshes, and
+  the test counted both (+7,992, 169 to 173 non-static renderers). Both budget tests now skip those copies
+  (`SiteSceneTests.IsBuiltSkinnedCopy`, mesh names ending " skinned)"). Full EditMode 420/420.
