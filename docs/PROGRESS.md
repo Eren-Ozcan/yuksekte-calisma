@@ -1321,3 +1321,55 @@ State when paused:
   copies of the gloves (`GloveCuff.Build`) and legs (`LegKnee.Build`) while their source renderers keep their meshes, and
   the test counted both (+7,992, 169 to 173 non-static renderers). Both budget tests now skip those copies
   (`SiteSceneTests.IsBuiltSkinnedCopy`, mesh names ending " skinned)"). Full EditMode 420/420.
+
+## 2026-12-22 early morning: APK for the headset, narration cut audit, inner-voice placement fix
+
+- **Body work of 2026-12-20, not noted here before** (commits 06845ab, bd8221a, 0597434, d5bd217, 5c41cc3): VRArmIK-style
+  elbow (swivel from hand position plus a gentle roll term; a hand raised at the face drops the elbow under it and brings
+  the shoulder forward); the glove skinned to two wrist bones at run time so its knit cuff bends onto the forearm
+  (`GloveCuff`), drawn 1.2 times wider with the watch scaled with it; the elbow kept in a bounded range turning at most
+  15 degrees a frame (hand rolls, flicks and tracking loss no longer spin it round the arm); the leg mesh skinned at run
+  time to thigh and shin with a soft IK knee (`LegKnee`), steps locked to the head bob after two steady periods with a
+  cadence fallback; `BodyProbe` gait metrics and walk, look-down, backward and turn segments.
+- **APK** from d47b954 at 04:46 (97.5 MB, 0 errors, no other file touched), then rebuilt with the voice placement fix
+  below. None of the 2026-12-18 and 2026-12-20 body, arm and gait work had been on the headset before (last APK
+  2026-12-17 11:18).
+- **Narration cut audit** (read-only agent, every claim below checked again on the source WAV): the narration is
+  `voice_full_leveled.wav`, film time = clip time. Eight of the nine hold points (VoiceWaits with waitForever, the
+  default) sit in gaps of the voice: palm 13.75, watch 24.55, alone 30.40, harness 41.10, must_cross 45.35, plank 50.65
+  and step_on 56.27 s clean; factory 18.62 s marginal (the only gap between "uzakta" and "Saatine", the stop lands on
+  the -44 to -48 dB tail of "uzakta").
+  - **`one_more` (98.35 s) splits the sentence** "Bir adım daha | atıyorsun": speech is -22 to -26 dB up to 98.33 s, a
+    50 ms dip inside the phrase (98.36-98.41, lowest -47.6 dB), speech again at 98.42. The 2026-12-13 note above calls
+    98.35 s "the silence": wrong. There is no silence from 97.60 to past 99.75 s (the line runs straight into
+    "durduramıyorsun kendini" at 99.2), so no other lead fixes it inside the line: a design decision for the lead
+    (hold or no hold at `one_more`).
+  - A hold pauses about a frame late and seeks back to the gate's sample (`CueTimeline.BeginHold`), with no volume
+    ramp on pause or resume: fine in silence, an audible split at `one_more`.
+  - Also hard, by design or not yet decided: `GoIdle` cuts the bedroom rain, room tone and calm heartbeat with no fade
+    (about 135.3 s); during any hold the heartbeat (film-time clocked) and the car passes and gusts stop, only the beds
+    go on; after a headset-off pause the sound comes back mid-word at full level while the picture fades in.
+  - Checked and correct: the 40 ms mute window ramps; the early fall's silent span to 109.64 s (no tail leaks; the
+    loudest frame from 109.68 to 112.26 s is -51 dB); the inner voices and the woman match their places in the track
+    and never overlap the narrator.
+  - Not verified (needs Unity running or the headset): the Vorbis encode's levels at the hold points, whether Unity
+    declicks Pause/UnPause, how exact a seek on the streamed clip is, the real overrun on Quest.
+- **Inner-voice placement bug (fixed):** `SiteGreyboxBuilder` wrote `where` with `enumValueIndex`. `FilmAudio.Placement`
+  has aliases (Behind, CloseInFront), so its name list has five entries for three values and index 1 / 2 landed on
+  RightOfHead / LeftOfHead. The scene had all seven inner voices at RightOfHead (B played from A's place, without his
+  +3 dB and doubles) and the woman at LeftOfHead (head-locked with B's gain and doubles, never by the bed). This has
+  been in every headset run so far. Fix: the builder writes `intValue`; `Site.unity` and `SiteDesktopPreview.unity`
+  set to B = LeftOfHead, the woman = LeftOfBed (five values in each, no rebuild or re-bake). New tests:
+  `SiteSceneTests.InnerVoices_PlayFromTheirOwnPlaces_...` (reads the saved scene) and
+  `VoicePlacement_WrittenAsTheBuilderWritesIt_KeepsItsValue`. EditMode 422/422, PlayMode 65 of 69 (4 explicit skipped). APK rebuilt 05:17 (97.5 MB, 0 errors) with the fix.
+- **`one_more` no longer waits (user decision, PLAN D-010):** `GuidedActions.Begin` gates, under waitForever, only the
+  actions that open before `one_more`; a lead places a hold point only for a gated action, so `one_more`'s window runs
+  to `cant_stop` - 0.15 s (99.05 s) as in slice 1. In walk mode nothing carries a trainee who does not step: they
+  fall from where they stand. `WalkControls.UpdateBackLatch` now also latches the 0.6 backward limit from the
+  `one_more` cue (head past 0.6), so nobody walks back onto the slab before the fall. No hint shows for `one_more`.
+  The window is short (1.45 s): a trainee standing at s = 1.0 (the wall before the line) reaches 1.2 with one real
+  step, one further back may not; a missed window only loses the creak (state Closed). Tests: the slice 2 hold, arrow
+  and hint cases for `one_more` replaced by `WaitForever_OneMoreDoesNotHold_...` and
+  `NoStepAtOneMore_TheTraineeStaysWhereTheyAre_...`; the whole-run PlayMode test walks on during the line. EditMode
+  420/420, PlayMode 65 of 69 (4 explicit skipped). APK rebuilt 15:38 (97.5 MB, 0 errors) with both changes. The
+  VR platform compiles `Assets/Scripts/Prototype`: send its session the commit hash once this is committed.
