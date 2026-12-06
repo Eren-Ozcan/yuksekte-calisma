@@ -245,7 +245,9 @@ and stick clicks in Idle = variants) stay.
 **A2 Waiting.** New setting `PrototypeSettings.waitForever = true`. When true, an Open action whose line has ended
 holds the clock until it is Done; `limit` no longer ends the hold and nothing becomes `Assisted` by time. When false,
 slice 1 behaviour (limits, assist) is unchanged, so the slice 1 tests can set it false. `one_more` gets a hold too
-(its window: the step, as in slice 1). Trainer escape: during a hold, both index triggers held together for 2 s
+(its window: the step, as in slice 1). **Changed 2026-12-22 (user decision): `one_more` never holds.** Its line "Bir adım
+daha atıyorsun" runs into "Durduramıyorsun kendini" with no silence (none from 97.60 to past 99.75 s), so the hold
+at 98.35 s split the sentence; a step inside the window (to 99.05 s) still counts, and no hint shows for it. Trainer escape: during a hold, both index triggers held together for 2 s
 complete the open action as `Assisted` (desktop preview: key N). `WorstCaseHold` is infinite when waiting forever;
 report it as `float.PositiveInfinity`.
 
@@ -319,8 +321,10 @@ the plank's sides at the sideways limits. Invisible when the head is more than 0
 opacity at the wall and about 80 % past it. No dim, no text. In `VoiceWaits` this replaces the "Yerinde kal" dim;
 `FixedFilm` keeps it. Since slice 3 (W4) the side walls at 0.35 m are also the warning before the early fall at 0.45 m.
 
-**B4 Steps.** `step_on` is done when s >= 0.3; `one_more` when s >= 1.2 (walked or by stick). Both wait forever
-with their hints. The first time the head crosses s = 0: the plank landing sound and the heartbeat (no dip of the
+**B4 Steps.** `step_on` is done when s >= 0.3; `one_more` when s >= 1.2 (walked or by stick). `step_on` waits forever
+with its hint; `one_more` does not wait (2026-12-22): a trainee who does not step stays where they are and falls from
+there (user decision: not carried), and from the `one_more` cue the backward limit 0.6 holds once the head is past it,
+so nobody walks back onto the slab before the fall. The first time the head crosses s = 0: the plank landing sound and the heartbeat (no dip of the
 view, no glide: the dip and the glide after a real step were the "teleport" of the run). Creaks per step stay. No
 glide and no ForcedAdvance in `VoiceWaits`.
 

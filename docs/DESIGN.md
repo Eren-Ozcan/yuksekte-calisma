@@ -201,7 +201,8 @@ A hand that is not tracked simply produces no response. The watch is on the wris
 ### 11.5 Walk mode (optional, chosen by the trainer)
 **Changed 2026-12-13 (user decision): walk mode is the only mode; limits are shown as transparent walls, not the dim;
 a trainee who does not walk is not carried, the voice waits with a hint; after `one_more` the backward limit is
-s >= 0.6.** Exact rules: docs/INTERACTION_PLAN.md, slice 2 part B.
+s >= 0.6.** **2026-12-22 (user decision): the voice no longer waits at `one_more`; a trainee who does not take the
+second step stays where they are and falls from there.** Exact rules: docs/INTERACTION_PLAN.md, slice 2 part B.
 The trainee really walks, but only as far as the film has reached.
 
 Position is computed from the head's horizontal position in the play frame (12.1): `s` = distance along the play axis from the slab edge (the start spot is at s = -0.6 m), `d` = sideways distance from the plank's rest line. Head height is ignored. Both include the rig's advance offset (12.3). `d` is measured from the rest line, not from the plank object: the sway, the slip and the lurch move the object and must not move the test.
