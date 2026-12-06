@@ -268,7 +268,9 @@ public class GuidedActions : MonoBehaviour
         // An inhale from 56.35 to 56.45 s; quiet at 56.25 to 56.30 s.
         new GuidedAction { cue = "step_on", until = "nobody", waits = true, limit = 6f, lead = 0.33f },
         // Slice 1: from `one_more` on nothing waits, a real step counts, the scene carries the trainee at its usual time.
-        // Slice 2 (waitForever): it waits for the step too, and the second glide follows it (FilmDirector).
+        // Slice 2 (waitForever) made it wait for the step too; since 2026-12-22 it never waits (its line has no silence
+        // to hold in) and in walk mode nothing carries the trainee: who does not step stays where they are. The lead
+        // is kept only for a table that sets `waits` here (refused by Begin).
         new GuidedAction { cue = "one_more", until = "cant_stop", waits = false, limit = 0f, lead = 0.85f },
     };
 
@@ -300,13 +302,14 @@ public class GuidedActions : MonoBehaviour
             // An action whose cues the table does not have never opens; nor does one this scene cannot offer (W3: no
             // harness to take).
             a.inTable = !float.IsNaN(opens) && !float.IsNaN(ends) && Offered(a);
+            // Waiting forever, every action before `one_more` waits for its doing (slice 2, A2). `one_more` itself no
+            // longer does (user decision 2026-12-22): its line "Bir adim daha atiyorsun" runs into "Durduramiyorsun
+            // kendini" with no silence, so any hold in it split the sentence. A real step inside its window still counts.
+            bool fromOneMore = !float.IsNaN(oneMore) && !float.IsNaN(opens) && opens >= oneMore;
+            a.gated = a.inTable && (a.waits || (waitForeverRun && !fromOneMore));
             // An action's own lead places its hold point; one that does not hold keeps the full window (slice 1).
-            a.closeTime = ends - (a.lead > 0f && (a.waits || waitForeverRun) ? a.lead : HoldLead);
-            // Waiting forever, every action waits for its doing, `one_more` too (slice 2, A2); its own gate is the one
-            // allowed past `one_more`. Any other gate there is still refused.
-            a.gated = a.inTable && (a.waits || waitForeverRun);
-            bool oneMoreItself = waitForeverRun && a.cue == "one_more";
-            if (a.gated && !oneMoreItself && !float.IsNaN(oneMore) && a.closeTime >= oneMore)
+            a.closeTime = ends - (a.lead > 0f && a.gated ? a.lead : HoldLead);
+            if (a.gated && !float.IsNaN(oneMore) && a.closeTime >= oneMore)
             {
                 Debug.LogError($"[GuidedActions] `{a.cue}` would hold the film at {a.closeTime:0.00} s, at or after `one_more` " +
                                $"({oneMore:0.00} s). Nothing waits from there on: its gate is not added.", this);

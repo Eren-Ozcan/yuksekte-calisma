@@ -20,8 +20,9 @@ using UnityEngine;
 /// onto the plank happens when that action completes, done or assisted, instead of on the `step_on` cue. From
 /// `one_more` on nothing waits, and nothing the trainee does moves the fall (except the early fall, W4 below). With FixedFilm, or without a
 /// GuidedActions, the film is exactly the fixed one described above.
-/// Slice 2 (settings.waitForever, the default): every wait lasts until the action is done, `one_more` included, and
-/// the second glide follows that step; after it nothing waits. Idle under VoiceWaits starts on a trigger, not on
+/// Slice 2 (settings.waitForever, the default): every wait before `one_more` lasts until the action is done. `one_more`
+/// does not wait (user decision 2026-12-22: a hold split its sentence); in walk mode a trainee who does not step stays
+/// where they are and falls from there. Idle under VoiceWaits starts on a trigger, not on
 /// stillness; the trainer can end a wait (<see cref="TrainerEscape"/>).
 /// Slice 2 part B: VoiceWaits is walk mode (<see cref="WalkMode"/>, <see cref="WalkControls"/>): no glides, no
 /// "Yerinde kal" dim, no seated lift; the landing on the plank comes when the head first crosses s = 0 after `step_on`.

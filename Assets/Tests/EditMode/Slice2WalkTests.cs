@@ -578,7 +578,7 @@ public class Slice2WalkTests
     }
 
     [Test]
-    public void BothStepsWaitForever_AndCountWhenTheStickWalksTheHeadThere()
+    public void StepOnWaitsForever_OneMoreDoesNot_AndBothCountWhenTheStickWalksTheHeadThere()
     {
         StartRun();
         Face(0f);
@@ -608,29 +608,58 @@ public class Slice2WalkTests
         Assert.IsFalse(timeline.Holding, "the voice goes on");
         Assert.IsFalse(hint.Shown, "the hint is gone");
 
-        ClockTo(Cue("one_more") + 0.1f);
+        // `one_more` never waits (user decision 2026-12-22): the voice runs on, and a step inside its line still counts.
         frames = 0;
-        while (!timeline.Holding)
+        while (S < ForwardFromStepOn - 0.01f)
         {
-            if (frames++ > 20000) Assert.Fail("the voice never waited for `one_more`");
-            FilmFrame(Vector2.zero);
+            if (frames++ > 10 * 72) Assert.Fail("the stick walk never reached the wall at s = 1.0");
+            walk.Step(Dt, new Vector2(0f, 1f), Vector2.zero);
         }
-        for (int i = 0; i < Mathf.RoundToInt(10f / Dt); i++) FilmFrame(Vector2.zero);
-        Assert.IsTrue(timeline.Holding, "B4: `one_more` waits forever (10 s into the wait)");
-        Assert.AreEqual("one_more", guided.HeldAction?.cue, "for the step");
-        Assert.IsTrue(hint.Shown, "with its hint");
-
+        ClockTo(Cue("one_more") + 0.1f);
+        Assert.IsFalse(guided.Holds("one_more"), "no hold for `one_more`");
         frames = 0;
         while (Get("one_more").State == ActionState.Open)
         {
             if (frames++ > 10 * 72) Assert.Fail("the stick walk never completed `one_more`");
             FilmFrame(new Vector2(0f, 1f));
+            if (timeline.Holding) Assert.Fail($"the voice waits at {timeline.Time:0.00} s, after `one_more`");
             if (Get("one_more").State == ActionState.Open && S >= OneMoreS + 1e-4f) Assert.Fail($"at s = {S:0.000} `one_more` is still open");
         }
-        Assert.AreEqual(ActionState.Done, Get("one_more").State, "B4: walked on by stick: Done");
+        Assert.AreEqual(ActionState.Done, Get("one_more").State, "B4: walked on by stick inside the line: Done");
         Assert.GreaterOrEqual(S, OneMoreS - 1e-4f, "B4: not before s = 1.2");
+    }
+
+    [Test]
+    public void NoStepAtOneMore_TheTraineeStaysWhereTheyAre_TheVoiceRunsOn_AndTheSlabIsOutOfReachBehind()
+    {
+        // User decision 2026-12-22: nothing waits for the second step and nothing carries the trainee in walk mode.
+        StartRun();
+        Face(0f);
+        ClockTo(Cue("step_on") + 0.1f);
+        PutHead(1.0f, 0f);
         FilmFrame(Vector2.zero);
-        Assert.IsFalse(timeline.Holding, "the voice goes on");
+        Assert.AreEqual(ActionState.Done, Get("step_on").State, "on the plank: `step_on` is done");
+        ClockTo(Cue("one_more") - 0.1f);
+        float held = timeline.TotalHeld;
+        int frames = 0;
+        while (timeline.Time < Cue("kick") - 0.1f)
+        {
+            if (frames++ > 40000) Assert.Fail($"the clock stopped at {timeline.Time:0.00} s");
+            FilmFrame(Vector2.zero);
+            if (timeline.Holding) Assert.Fail($"the voice waits at {timeline.Time:0.00} s, after `one_more`");
+        }
+        Assert.AreEqual(held, timeline.TotalHeld, 1e-4f, "nothing was held from `one_more` on");
+        Assert.AreEqual(1.0f, S, Exact, "nothing moved the head: the trainee stays where they are");
+        Assert.AreEqual(ActionState.Closed, Get("one_more").State, "no step: Closed");
+        Assert.AreEqual(BackwardAfterOneMore, walk.Limits.backward, 1e-4f,
+            "from the `one_more` cue, with the head past s = 0.6, the backward limit is 0.6: no walking back onto the slab");
+        float least = S;
+        for (int i = 0; i < Mathf.RoundToInt(4f / Dt); i++)
+        {
+            walk.Step(Dt, new Vector2(0f, -1f), Vector2.zero);
+            least = Mathf.Min(least, S);
+        }
+        Assert.GreaterOrEqual(least, BackwardAfterOneMore - Exact, "the stick never takes the head back past s = 0.6");
     }
 
     // ---- A3 in walk mode: the `step_on` arrow ----

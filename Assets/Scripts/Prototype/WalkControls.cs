@@ -299,8 +299,10 @@ public class WalkControls : MonoBehaviour
     }
 
     /// <summary>
-    /// The backward limit moves to s >= 0.6 once `one_more` is done (B2) and the head has been there since: after a
-    /// trainer escape with the trainee still on the slab, the wall would otherwise stand in front of them at 80 %.
+    /// The backward limit moves to s >= 0.6 once `one_more` is done (B2), or its cue has come (it no longer waits, user
+    /// decision 2026-12-22: a trainee who does not step stays where they are, but cannot walk back onto the slab and
+    /// fall from there), and the head has been there since: after a trainer escape with the trainee still on the slab,
+    /// the wall would otherwise stand in front of them at 80 %.
     /// </summary>
     void UpdateBackLatch(PrototypeSettings cfg)
     {
@@ -308,7 +310,7 @@ public class WalkControls : MonoBehaviour
         var actions = director.Actions;
         var oneMore = actions != null ? actions.Find("one_more") : null;
         bool done = oneMore != null && (oneMore.State == ActionState.Done || oneMore.State == ActionState.Assisted);
-        if (done && placement.HeadS >= cfg.walkBackwardAfterOneMore - 1e-4f) backLatched = true;
+        if ((done || Reached("one_more")) && placement.HeadS >= cfg.walkBackwardAfterOneMore - 1e-4f) backLatched = true;
     }
 
     float StickAmount(PrototypeSettings cfg, float magnitude) => StickAmount(cfg.stickDeadZone, magnitude);

@@ -29,6 +29,8 @@ public class Slice2ActionsTests
     const string IdleText = "Hazır olduğunda\nkumandada bir tetiğe bas";
 
     static readonly string[] Every = { "palm", "factory", "watch", "alone", "must_cross", "plank", "step_on", "one_more" };
+    /// <summary>The actions the voice waits for: every one before `one_more` (it never waits, user decision 2026-12-22).</summary>
+    static readonly string[] Waiting = { "palm", "factory", "watch", "alone", "must_cross", "plank", "step_on" };
     /// <summary>A3: the actions whose arrow points at a place (point 3); `alone` points to a side, `one_more` ahead.</summary>
     static readonly string[] WithAPosition = { "palm", "factory", "watch", "must_cross", "plank", "step_on" };
 
@@ -415,22 +417,32 @@ public class Slice2ActionsTests
     }
 
     [Test]
-    public void WaitForever_OneMoreHoldsTheVoiceToo_UntilTheStep()
+    public void WaitForever_OneMoreDoesNotHold_TheVoiceRunsToTheFall_AndNoHintShows()
     {
+        // User decision 2026-12-22: "Bir adim daha atiyorsun" runs into "Durduramiyorsun kendini" with no silence, so a
+        // hold there split the sentence. Nobody steps here: the clock is the recording's from `one_more` on.
         StartRun();
-        Assert.IsTrue(guided.Holds("one_more"), "A2: `one_more` gets a hold too");
-        RunToHoldOf("one_more");
-        float at = timeline.Time;
-        Assert.That(at, Is.InRange(Cue("one_more"), Cue("cant_stop")), "it holds inside the `one_more` line");
-        RunFor(20f);
-        Assert.IsTrue(timeline.Holding, "20 s later the voice still waits for the step");
-        Assert.AreEqual(at, timeline.Time, 1e-5f, "and the clock has not moved");
-        Assert.AreEqual(ActionState.Open, Get("one_more").State, "nothing ends the wait but the step: not Assisted");
+        Assert.IsFalse(guided.Holds("one_more"), "`one_more` gets no hold");
+        RunToHoldOf("step_on");
+        Assert.IsTrue(guided.CompleteHeldAsAssisted(), "the trainer ends the `step_on` wait");
+        while (timeline.Time < Cue("one_more") - 0.1f) Frame();
+        float held = timeline.TotalHeld;
+        int frames = 0;
+        while (timeline.Time < Cue("kick"))
+        {
+            if (frames++ > 40000) Assert.Fail($"the clock stopped at {timeline.Time:0.00} s");
+            Frame();
+            if (timeline.Holding) Assert.Fail($"the voice waits at {timeline.Time:0.00} s, after `one_more`");
+            if (hint.Shown) Assert.Fail($"a hint shows at {timeline.Time:0.00} s, after `one_more`");
+        }
+        Assert.AreEqual(held, timeline.TotalHeld, 1e-4f, "nothing was held from `one_more` to `kick`");
+        Assert.AreEqual(ActionState.Closed, Get("one_more").State, "no step: its window is just over (Closed)");
+        Assert.AreEqual(0f, Get("one_more").HeldSeconds, 1e-5f, "nothing held for `one_more`");
     }
 
     // ---- Points 2 and 3: the hint, its text and its arrow ----
 
-    [TestCaseSource(nameof(Every))]
+    [TestCaseSource(nameof(Waiting))]
     public void DoingTheActionWhileTheHintShows_CompletesIt_HidesTheHintAtOnce_AndTheVoiceGoesOn(string cue)
     {
         StartRun();
@@ -461,7 +473,7 @@ public class Slice2ActionsTests
         Assert.IsFalse(hint.Shown, $"`{cue}`: the hint stays hidden");
     }
 
-    [TestCaseSource(nameof(Every))]
+    [TestCaseSource(nameof(Waiting))]
     public void TheHintText_IsTheContractsLineForThatAction(string cue)
     {
         StartRun();
@@ -534,22 +546,6 @@ public class Slice2ActionsTests
         // Tolerance: "to the side" read as within 60 degrees of straight sideways (|dot| > 0.5).
         if (turnedRight) Assert.Less(toRight, -0.5f, "turned right already: the arrow points to the left");
         else Assert.Greater(toRight, 0.5f, "turned left already: the arrow points to the right");
-    }
-
-    [Test]
-    public void TheArrowForOneMore_PointsAheadAlongThePlank()
-    {
-        // The trainee stands facing along the plank, as on it. "Ahead along the plank" is a direction, not a place:
-        // read as the arrow's level heading within 45 degrees of the plank's forward (it may tilt down at the plank).
-        StartRun();
-        RunToHoldOf("one_more");
-        RunFor(HintDelay + 0.5f);
-        Assert.IsTrue(hint.Shown, "the hint shows");
-        Assert.AreEqual("one_more", hint.ShownCue);
-        Vector3 flat = Vector3.ProjectOnPlane(hint.Arrow.forward, Vector3.up);
-        if (flat.magnitude < 0.05f) Assert.Fail($"the arrow points straight down ({hint.Arrow.forward}), not ahead along the plank");
-        Assert.Less(Vector3.Angle(flat, plankAxis.forward), 45f,
-            $"the arrow points ahead along the plank (its level heading {flat.normalized} against the plank's {plankAxis.forward})");
     }
 
     [Test]

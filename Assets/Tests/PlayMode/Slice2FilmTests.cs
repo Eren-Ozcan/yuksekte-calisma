@@ -383,6 +383,11 @@ public class Slice2FilmTests
             else if (held == null)
             {
                 move = Vector2.zero;
+                // `one_more` does not wait (user decision 2026-12-22): the trainee walks up to the wall at s = 1.0 in the
+                // last seconds before its line, and on while the line plays.
+                var oneMoreState = Get("one_more").State;
+                if (oneMoreState == ActionState.Open || (oneMoreState == ActionState.Pending && t >= Cue("one_more") - 3f))
+                    move = new Vector2(0f, 1f);
 
                 // B3 in the opening lines: a real side step 0.2 m past the slab's side wall, and back.
                 if (!sideStepDone && t >= 1.5f && t < 4.5f)
@@ -429,6 +434,13 @@ public class Slice2FilmTests
         foreach (string cue in Every)
         {
             Assert.AreEqual(ActionState.Done, Get(cue).State, $"`{cue}`: done by the trainee");
+            if (cue == "one_more")
+            {
+                // 2026-12-22: `one_more` neither holds nor shows a hint; the step inside its line counts.
+                Assert.IsFalse(guided.Holds(cue), "`one_more` does not hold the voice");
+                Assert.IsFalse(shownAt.ContainsKey(cue), "no hint for `one_more`");
+                continue;
+            }
             Assert.IsTrue(guided.Holds(cue), $"A2: `{cue}` holds the voice");
             Assert.IsTrue(shownAt.ContainsKey(cue), $"A3: `{cue}`'s hint showed in its wait");
             // Tolerance: the hint is placed in LateUpdate and read here after the next frame's Update: up to two frames.

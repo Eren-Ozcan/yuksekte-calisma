@@ -134,7 +134,7 @@ public class PrototypeSettings : ScriptableObject
     [Tooltip("VoiceWaits: seconds after the step onto the plank (done or assisted) before the scene carries the trainee on.")]
     public float stepGlideDelay = 0.4f;
     [Tooltip("VoiceWaits (slice 2, user decision 2026-12-13): the voice waits at the end of a line until the action is done; " +
-             "no limit, the film never does it itself (`one_more` waits too). False: slice 1, limits and assist.")]
+             "no limit, the film never does it itself. `one_more` never waits (2026-12-22). False: slice 1, limits and assist.")]
     public bool waitForever = true;
     [Tooltip("Seconds into one wait before the hint (text and arrow) shows; it stays until the action is done.")]
     public float hintDelay = 6f;
