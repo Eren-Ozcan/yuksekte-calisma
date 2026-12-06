@@ -583,7 +583,9 @@ public static class SiteGreyboxBuilder
             var e = voices.GetArrayElementAtIndex(i);
             e.FindPropertyRelative("clip").objectReferenceValue = ImportClip($"{AudioFolder}/Voice/Matched/{lines[i].file}.wav");
             e.FindPropertyRelative("start").floatValue = lines[i].start;
-            e.FindPropertyRelative("where").enumValueIndex = (int)lines[i].where;
+            // The value, not enumValueIndex: Placement has aliases (Behind, CloseInFront), so its name list is longer
+            // than its values and an index of 1 or 2 lands on the wrong placement (B was saved as A, the woman as B).
+            e.FindPropertyRelative("where").intValue = (int)lines[i].where;
         }
         // The voice track is muted from the first inner voice to the last (except the narrator's own line between
         // them, 84.20-85.95 s) and under the woman, as the manifest says: nothing is heard twice.

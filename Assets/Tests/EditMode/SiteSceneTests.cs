@@ -171,6 +171,49 @@ public class SiteSceneTests
     }
 
     [Test]
+    public void InnerVoices_PlayFromTheirOwnPlaces_ATheWarningRight_BTheShortcutLeft_TheWomanByTheBed()
+    {
+        // The film tests build their voice lines in code, so only the saved scene shows where the voices really play
+        // from (the builder once saved B as A and the woman as B through enumValueIndex on the aliased enum).
+        var audio = Object.FindFirstObjectByType<FilmAudio>();
+        Assert.IsNotNull(audio, "FilmAudio");
+        var voices = audio.Voices;
+        Assert.AreEqual(8, voices.Count, "seven inner voices and the woman");
+        foreach (var v in voices)
+        {
+            Assert.IsNotNull(v.clip, "voice clip");
+            var expected = v.clip.name.StartsWith("vo_inner_A_") ? FilmAudio.Placement.RightOfHead
+                : v.clip.name.StartsWith("vo_inner_B_") ? FilmAudio.Placement.LeftOfHead
+                : v.clip.name.StartsWith("vo_woman_") ? FilmAudio.Placement.LeftOfBed
+                : (FilmAudio.Placement)(-1);
+            Assert.AreEqual(expected, v.where, v.clip.name);
+        }
+    }
+
+    [Test]
+    public void VoicePlacement_WrittenAsTheBuilderWritesIt_KeepsItsValue()
+    {
+        // SiteGreyboxBuilder writes `where` with intValue; every placement must come back as itself.
+        var go = new GameObject("VoicePlacementProbe");
+        try
+        {
+            var audio = go.AddComponent<FilmAudio>();
+            var places = new[] { FilmAudio.Placement.RightOfHead, FilmAudio.Placement.LeftOfHead, FilmAudio.Placement.LeftOfBed };
+            var so = new SerializedObject(audio);
+            var voices = so.FindProperty("voices");
+            voices.arraySize = places.Length;
+            for (int i = 0; i < places.Length; i++)
+                voices.GetArrayElementAtIndex(i).FindPropertyRelative("where").intValue = (int)places[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+            for (int i = 0; i < places.Length; i++) Assert.AreEqual(places[i], audio.Voices[i].where);
+        }
+        finally
+        {
+            Object.DestroyImmediate(go);
+        }
+    }
+
+    [Test]
     public void Bedroom_IsBaked_AboveTheSlabPlane_AndOutOfSight()
     {
         var director = Object.FindFirstObjectByType<FilmDirector>();
