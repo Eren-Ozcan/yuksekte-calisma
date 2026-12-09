@@ -1222,8 +1222,9 @@ State when paused:
 - **Code:** `VehicleReflection` in `Assets/Shaders/VertigoSimpleLitForwardPass.hlsl`, compiled only under
   `WAH_VEHICLE_REFLECTION`, after `UniversalFragmentBlinnPhong` and before the fog (the dark-fog variant still hides the
   cars). New shader `WorkingAtHeight/Simple Lit Vertigo Vehicle` (`SimpleLitVertigoVehicle.shader`): a copy of the
-  plain shader's ForwardLit pass with the define and a `_VehicleEnvCube` property; every other pass is `UsePass` of the
-  plain shader, so the vertigo stretch, shadows, depth and motion vectors are the same code. A separate shader, not a
+  plain shader's ForwardLit pass with the define and a `_VehicleEnvCube` property; every other pass was `UsePass` of the
+  plain shader (replaced by copies on 2026-12-23: the UsePass passes did not reach the player and the cars drew
+  magenta; see that day's section). A separate shader, not a
   keyword: the plain shader's materials and variants stay untouched (a new property would be written into every Simple
   Lit Vertigo material the builder saves). Strengths are `#define`s (no new `UnityPerMaterial` scalar, SRP Batcher
   layout unchanged): F0 paint 0.05, glass 0.10; grazing cap 0.25 / 0.5. The two texture schemes are told apart by
@@ -1373,3 +1374,23 @@ State when paused:
   `NoStepAtOneMore_TheTraineeStaysWhereTheyAre_...`; the whole-run PlayMode test walks on during the line. EditMode
   420/420, PlayMode 65 of 69 (4 explicit skipped). APK rebuilt 15:38 (97.5 MB, 0 errors) with both changes. The
   VR platform compiles `Assets/Scripts/Prototype`: send its session the commit hash once this is committed.
+
+## 2026-12-23: pink (magenta) cars in the player, vehicle shader without UsePass
+- **Symptom:** the user saw the cars pink on the Quest (cddef6d, installed through the VR platform). The platform's
+  editor full-run test of the same content bundle shows them magenta too
+  (`vr-egitim-platform/_work/logs/cddef6d-full-run-evidence/.../09_rt103.1_t088.0_periodic_Running.png`).
+- **Cause:** `SimpleLitVertigoVehicle.shader` (e18d10b) took seven passes from the plain shader with `UsePass`. The
+  import ran before the plain shader's and logged `Shader Unsupported: 'WorkingAtHeight/Simple Lit Vertigo Vehicle' -
+  All subshaders removed` (platform content logs: Android 8 times, Win64 6 times; this repo's `Logs/ReflectCompare.log`
+  on 2026-12-18). Both Android builds held the vehicle shader's ForwardLit pass only, and the player drew the cars with
+  `FallbackError`. The editor drew them right, so no test or snapshot caught it.
+- **Fix:** the seven passes (ShadowCaster, GBuffer, DepthOnly, DepthNormals, Meta, MotionVectors, XRMotionVectors) are
+  copied into the vehicle shader; ForwardLit, the look, the GUID and the materials are unchanged. Reimport logged no
+  warning. `VehicleReflectionTests`: `ProjectShaders_DoNotUseUsePass` (no `.shader` under Assets may contain
+  UsePass; checks the source), the shader test also asserts `isSupported` and compares every pass's pragmas and
+  includes with the plain shader's.
+- **Verified:** EditMode 2026-12-23 03:29 (`Logs/editmode-pinkfix-results.xml`) 419/421, all VehicleReflectionTests
+  passed; the 2 failures were another in-progress change's settings numbers. EditMode 03:36 (`Logs/walls-edit.xml`,
+  after the last edit) both vehicle shader tests passed.
+- **Not verified:** no player build or content build with the fix yet; the look on the headset. The platform must
+  rebuild its content from this commit and check that the content logs no longer carry the warning.
