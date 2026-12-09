@@ -1,5 +1,6 @@
-// Vehicle environment reflection (VehicleReflection): the vehicle shader compiles and keeps the plain shader's forward
-// pass, the scene's vehicles (and nothing else) use it with the captured cubemap, and the cubemap is small on Quest.
+// Vehicle environment reflection (VehicleReflection): the vehicle shader compiles, keeps the plain shader's passes as its
+// own copies (no UsePass), the scene's vehicles (and nothing else) use it with the captured cubemap, and the cubemap is
+// small on Quest.
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -28,12 +29,12 @@ public class VehicleReflectionTests
         return (bool)field.GetValue(null);
     }
 
-    /// <summary>The #pragma and #include lines of the ForwardLit pass, in order.</summary>
-    static List<string> ForwardDirectives(string path)
+    /// <summary>The #pragma and #include lines of the named pass, in order.</summary>
+    static List<string> PassDirectives(string path, string pass)
     {
         var lines = File.ReadAllLines(path);
-        int start = System.Array.FindIndex(lines, l => l.Contains("Name \"ForwardLit\""));
-        Assert.GreaterOrEqual(start, 0, path + " has a ForwardLit pass");
+        int start = System.Array.FindIndex(lines, l => l.Contains("Name \"" + pass + "\""));
+        Assert.GreaterOrEqual(start, 0, path + " has a " + pass + " pass");
         var list = new List<string>();
         for (int i = start; i < lines.Length && !lines[i].Contains("ENDHLSL"); i++)
         {
@@ -51,10 +52,12 @@ public class VehicleReflectionTests
         Assert.AreEqual(VehicleShaderName, shader.name);
         Assert.IsFalse(ShaderUtil.ShaderHasError(shader), "vehicle shader has errors");
         Assert.IsFalse(ShaderUtil.ShaderHasError(AssetDatabase.LoadAssetAtPath<Shader>(PlainPath)), "plain shader has errors");
-        CollectionAssert.AreEqual(ForwardDirectives(PlainPath), ForwardDirectives(VehiclePath),
-            "the vehicle shader's ForwardLit pragmas and includes must match the plain shader's (copy the change over)");
-        // Shadows, depth, depth normals, meta and motion vectors are the plain shader's own passes (UsePass): every pass
-        // of the plain shader but Universal2D must be there, by light mode.
+        Assert.IsTrue(shader.isSupported, "vehicle shader not supported (all subshaders removed: FallbackError, magenta)");
+        // Every pass is a copy of the plain shader's pass of the same name: same pragmas and includes.
+        foreach (string pass in new[] { "ForwardLit", "ShadowCaster", "GBuffer", "DepthOnly", "DepthNormals", "Meta", "MotionVectors", "XRMotionVectors" })
+            CollectionAssert.AreEqual(PassDirectives(PlainPath, pass), PassDirectives(VehiclePath, pass),
+                $"the vehicle shader's {pass} pragmas and includes must match the plain shader's (copy the change over)");
+        // Every pass of the plain shader but Universal2D must be there, by light mode (an unresolved pass is missing here).
         var plain = AssetDatabase.LoadAssetAtPath<Shader>(PlainPath);
         var modes = new List<string>();
         for (int i = 0; i < plain.passCount; i++)
@@ -65,6 +68,30 @@ public class VehicleReflectionTests
         var vehicleModes = new List<string>();
         for (int i = 0; i < shader.passCount; i++) vehicleModes.Add(shader.FindPassTagValue(i, new UnityEngine.Rendering.ShaderTagId("LightMode")).name);
         CollectionAssert.AreEquivalent(modes, vehicleModes, "vehicle shader passes by light mode");
+    }
+
+    /// <summary>
+    /// No project shader may take a pass from another shader. SimpleLitVertigoVehicle took seven passes from the plain
+    /// shader with UsePass: both Android builds held its ForwardLit pass only, the import logged "All subshaders
+    /// removed", and the VR platform's content build drew the cars with the magenta FallbackError (pink on the Quest,
+    /// 2026-12-23). The editor showed them right, so the source is checked rather than the editor's shader.
+    /// </summary>
+    [Test]
+    public void ProjectShaders_DoNotUseUsePass()
+    {
+        var offenders = new List<string>();
+        foreach (string guid in AssetDatabase.FindAssets("t:Shader", new[] { "Assets" }))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (!path.EndsWith(".shader")) continue;
+            var lines = File.ReadAllLines(path);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.StartsWith("UsePass")) offenders.Add($"{path}:{i + 1}: {t}");
+            }
+        }
+        Assert.IsEmpty(offenders, "UsePass in project shaders:\n" + string.Join("\n", offenders));
     }
 
     [Test]
