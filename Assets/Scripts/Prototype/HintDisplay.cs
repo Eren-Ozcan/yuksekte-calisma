@@ -224,7 +224,13 @@ public class HintDisplay : MonoBehaviour
             Hide();
             return;
         }
-        if (!Shown || ShownCue != a.cue) Show(a.cue, hint);
+        if (!Shown || ShownCue != a.cue)
+        {
+            Show(a.cue, hint);
+            // For the headset log: the hint against the voice (HeldFor counts only once the voice has reached the end of
+            // its line, CueTimeline 2026-12-23).
+            Debug.Log($"[HintDisplay] `{a.cue}` shows at clock {timeline.Time:0.000} s, voice at {timeline.NarrationTime:0.000} s, held {timeline.HeldFor:0.00} s");
+        }
         TrackTurn();
         Follow(dt);
         Aim(a, dt);

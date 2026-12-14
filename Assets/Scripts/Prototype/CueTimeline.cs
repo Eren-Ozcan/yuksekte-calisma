@@ -10,6 +10,14 @@ using UnityEngine;
 /// Time follows the narration's play position while it plays, so cues stay on the words; without audio (tests, or past
 /// the end of the clip) it runs on scaled game time. It only ever moves forward.
 ///
+/// The voice leads (fix 2026-12-23, headset report "the hint came first, then the line"): while the narration should be
+/// playing but is not (a streamed clip starting, or not resuming after a pause or a hold), the clock waits for it instead
+/// of running on game time, so no cue, hold or hint gets ahead of the words. Only after <see cref="NarrationStallGrace"/>
+/// seconds (real time) of a narration that will not play does it fall back to game time, with a warning. A hold no
+/// longer seeks the narration: the voice pauses where it reached the gate (a frame past it, in the silence), and
+/// <see cref="HeldFor"/> counts only once the voice is there, so the hint (6 s of HeldFor) never shows before its line
+/// has been heard.
+///
 /// Gates (docs/INTERACTION_PLAN.md: the voice waits): the clock never passes a gate whose test says closed. It stops
 /// at the gate's time and pauses the narration there while the world goes on, and goes on from the same place when
 /// the test says open. Without gates it never waits. A hold is not a pause: <see cref="Pause"/> stops the hold's
@@ -58,8 +66,49 @@ public class CueTimeline : MonoBehaviour
     /// <see cref="JumpTo"/>, <see cref="Play"/> or <see cref="Stop"/>. Not a hold and not a pause.
     /// </summary>
     public bool Frozen { get; private set; }
-    /// <summary>Seconds in the current hold, 0 when not holding.</summary>
+    /// <summary>
+    /// Seconds the voice has waited in the current hold, 0 when not holding. It counts from the moment the narration has
+    /// reached the hold point (at once in a normal run: the clock follows the narration there).
+    /// </summary>
     public float HeldFor => (float)heldFor;
+    /// <summary>
+    /// The narration's own play position, seconds (its timeSamples); <see cref="Time"/> when there is no narration to
+    /// follow (none, no clip, or past its end).
+    /// </summary>
+    public float NarrationTime => FollowsNarration ? narration.timeSamples / (float)narration.clip.frequency : Time;
+    /// <summary>
+    /// Holding, and the voice has reached the hold point and stopped there (or there is no narration to wait for): the
+    /// voice is waiting for the trainee. False while a lagging narration is still saying the end of the line.
+    /// </summary>
+    public bool VoiceAtHold => Holding && (voiceParked || holdWithoutVoice);
+    /// <summary>
+    /// Real seconds the clock waits for a narration that should be playing and is not before it runs on game time again
+    /// (a narration that cannot play must not stop the film for good).
+    /// </summary>
+    public float NarrationStallGrace { get; set; } = 2f;
+    /// <summary>
+    /// A narration this close to its clip's end that stops playing has ended: the clock goes on on game time (the end
+    /// of the clip is reached between frames, and the last frame's position lags the end by the audio buffer).
+    /// </summary>
+    const float ClipEndSlack = 0.5f;
+    /// <summary>The voice pauses at a hold once its position is within this of the gate (float rounding of samples).</summary>
+    const float ParkTolerance = 0.005f;
+
+    // The narration is paused at the gate of the current hold (or there is none to pause).
+    bool voiceParked;
+    // The narration is behind the gate and has not played for the grace: the hold counts without it until it plays again.
+    bool holdWithoutVoice;
+    // Real time since the narration should have been playing and was not; NaN while it plays.
+    double stallSince = double.NaN;
+    bool stallWarned;
+
+    /// <summary>
+    /// A narration with a clip whose end has not come: the clock follows it. Stopped within <see cref="ClipEndSlack"/>
+    /// of its end, it has ended.
+    /// </summary>
+    bool FollowsNarration => narration != null && narration.clip != null && narration.clip.frequency > 0 &&
+                             Time < narration.clip.length &&
+                             (narration.isPlaying || Time < narration.clip.length - ClipEndSlack);
     /// <summary>Seconds held since <see cref="Play"/>.</summary>
     public float TotalHeld => (float)totalHeld;
     // Summed in double: a run adds a few thousand frame times, and in float the total drifted by over a millisecond.
@@ -78,6 +127,8 @@ public class CueTimeline : MonoBehaviour
         Frozen = false;
         Running = true;
         Paused = false;
+        stallSince = double.NaN;
+        stallWarned = false;
         if (narration != null && narration.clip != null)
         {
             narration.time = 0f;
@@ -108,8 +159,11 @@ public class CueTimeline : MonoBehaviour
     {
         if (!Running || !Paused) return;
         Paused = false;
-        // Still at a closed gate, or frozen: the narration stays stopped until the hold ends or the jump.
-        if (Holding || Frozen) return;
+        // The pause is not a stall of the narration.
+        stallSince = double.NaN;
+        // Waiting at a closed gate with the voice there, or frozen: the narration stays stopped until the hold ends or the
+        // jump. A voice still on its way to the gate goes on to it.
+        if ((Holding && voiceParked) || Frozen) return;
         if (narration != null && narration.clip != null && Time < narration.clip.length) narration.UnPause();
     }
 
@@ -131,6 +185,7 @@ public class CueTimeline : MonoBehaviour
     {
         gates.Clear();
         Holding = false;
+        voiceParked = holdWithoutVoice = false;
         heldFor = 0.0;
         totalHeld = 0.0;
     }
@@ -139,10 +194,74 @@ public class CueTimeline : MonoBehaviour
     {
         Holding = true;
         heldFor = 0.0;
-        if (narration == null || narration.clip == null || !narration.isPlaying) return;
-        // The play position has run a frame past the gate: back to the gate's own sample, so the voice goes on from
-        // there with nothing skipped.
-        ParkNarration(Time);
+        voiceParked = holdWithoutVoice = false;
+        VoiceWaits();
+        LogVoice("hold begins");
+    }
+
+    /// <summary>
+    /// At a hold, every tick: true while the voice is waiting there, which is when the hold counts (<see cref="HeldFor"/>).
+    /// The voice stops once it has reached the gate: paused where it is, a frame past the gate in the silence after the
+    /// line, with no seek (a seek on the streamed clip is one more thing that can land late on a device; until 2026-12-23
+    /// the hold seeked back to the gate's sample). A narration still behind the gate plays on to it; one that does not
+    /// play is nudged, and after <see cref="NarrationStallGrace"/> the hold counts without it (a dead narration must not
+    /// keep the hint away for good). If it plays again before reaching the gate, that count starts over.
+    /// </summary>
+    bool VoiceWaits()
+    {
+        if (voiceParked) return true;
+        if (!FollowsNarration)
+        {
+            voiceParked = true;
+            return true;
+        }
+        if (narration.timeSamples / (float)narration.clip.frequency >= Time - ParkTolerance)
+        {
+            narration.Pause();
+            voiceParked = true;
+            holdWithoutVoice = false;
+            stallSince = double.NaN;
+            return true;
+        }
+        if (narration.isPlaying)
+        {
+            stallSince = double.NaN;
+            if (holdWithoutVoice)
+            {
+                holdWithoutVoice = false;
+                heldFor = 0.0;
+            }
+            return false;
+        }
+        holdWithoutVoice = Stalled();
+        return holdWithoutVoice;
+    }
+
+    /// <summary>
+    /// The narration should be playing and is not: nudged (UnPause, every tick), and true once that has lasted
+    /// <see cref="NarrationStallGrace"/> real seconds (warned once per run).
+    /// </summary>
+    bool Stalled()
+    {
+        double now = UnityEngine.Time.realtimeSinceStartupAsDouble;
+        if (double.IsNaN(stallSince)) stallSince = now;
+        narration.UnPause();
+        if (now - stallSince < NarrationStallGrace) return false;
+        if (!stallWarned)
+        {
+            stallWarned = true;
+            Debug.LogWarning($"[CueTimeline] The narration has not played for {now - stallSince:0.0} s at clock {Time:0.000} s " +
+                             $"(voice at {narration.timeSamples / (float)narration.clip.frequency:0.000} s): going on without it.", this);
+        }
+        return true;
+    }
+
+    /// <summary>One line per hold for the headset log: the clock against the narration's own position.</summary>
+    void LogVoice(string what)
+    {
+        if (narration == null || narration.clip == null || narration.clip.frequency <= 0) return;
+        Debug.Log($"[CueTimeline] {what} at clock {Time:0.000} s: voice at {narration.timeSamples / (float)narration.clip.frequency:0.000} s, " +
+                  $"playing {narration.isPlaying}, parked {voiceParked}, held {heldFor:0.00} s");
     }
 
     /// <summary>Pauses the narration and puts its play position on the sample of the given time (it stays paused).</summary>
@@ -163,6 +282,7 @@ public class CueTimeline : MonoBehaviour
         scheduled.Clear();
         gates.Clear();
         Holding = false;
+        voiceParked = holdWithoutVoice = false;
         heldFor = 0.0;
         Frozen = true;
         if (narration != null && narration.clip != null && narration.isPlaying) ParkNarration(Time);
@@ -172,7 +292,7 @@ public class CueTimeline : MonoBehaviour
     /// Forward to a later cue (W4: the early fall goes on at `black`): drops every delayed action and gate, skips the cues
     /// before it without firing them (by table position, so a cue at the same time but earlier in the table, `cut` before
     /// `black`, is skipped too), puts the clock and the narration on that cue's time and sample, ends a freeze, and fires
-    /// the cue now. The narration seek is the hold's: paused, moved to the sample, unpaused (not while paused). False, and
+    /// the cue now. The narration is paused, moved to the sample and unpaused (not while paused). False, and
     /// nothing changes, when the clock is not running or the cue is not ahead in the table.
     /// </summary>
     public bool JumpTo(string cue)
@@ -188,8 +308,10 @@ public class CueTimeline : MonoBehaviour
         scheduled.Clear();
         gates.Clear();
         Holding = false;
+        voiceParked = holdWithoutVoice = false;
         heldFor = 0.0;
         Frozen = false;
+        stallSince = double.NaN;
         nextCue = index;
         Time = time;
         if (narration != null && narration.clip != null)
@@ -203,8 +325,11 @@ public class CueTimeline : MonoBehaviour
 
     void EndHold()
     {
+        LogVoice("hold ends");
         Holding = false;
+        voiceParked = holdWithoutVoice = false;
         heldFor = 0.0;
+        stallSince = double.NaN;
         // While paused (headset off) the narration stays stopped; Resume starts it.
         if (!Paused && narration != null && narration.clip != null && Time < narration.clip.length) narration.UnPause();
     }
@@ -240,18 +365,29 @@ public class CueTimeline : MonoBehaviour
             if (!Running) return;   // the gate's own test may have ended the run
             if (!open)
             {
-                heldFor += dt;
-                totalHeld += dt;
+                // The wait counts from the moment the voice has reached the end of its line.
+                if (VoiceWaits())
+                {
+                    heldFor += dt;
+                    totalHeld += dt;
+                }
                 return;
             }
             gates.Remove(gate);
             EndHold();
         }
         float t = Time + dt;
-        if (narration != null && narration.clip != null && narration.isPlaying)
+        if (FollowsNarration)
         {
-            // Follow the audio, but never backwards (the play position can stall for a frame).
-            t = Mathf.Max(Time, narration.timeSamples / (float)narration.clip.frequency);
+            if (narration.isPlaying)
+            {
+                // Follow the audio, but never backwards (the play position can stall for a frame).
+                stallSince = double.NaN;
+                t = Mathf.Max(Time, narration.timeSamples / (float)narration.clip.frequency);
+            }
+            // It should be playing and is not (starting, or not resuming): wait for the voice rather than run ahead
+            // of it on game time, up to the grace.
+            else if (!Stalled()) t = Time;
         }
         AdvanceTo(t);
     }
