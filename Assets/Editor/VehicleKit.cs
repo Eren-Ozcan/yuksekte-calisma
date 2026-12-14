@@ -490,7 +490,7 @@ public static class BedroomKit
                 Debug.Log($"[BedroomKit] {name}/{f.name}: {m.triangles.Length / 3} tris, local {f.transform.localPosition:F3} rot {f.transform.localEulerAngles:F0} "
                     + $"scale {f.transform.lossyScale:F3}, world bounds min {b.min:F3} max {b.max:F3}, colours {colours}, uv2 {m.uv2 != null && m.uv2.Length > 0}");
             }
-            if (name == "Bed_Double")
+            if (name == "Bed_Double" || name == "Bed_Double_Partner")
             {
                 // The trainee's pillow: the highest point near its centre.
                 float top = 0f;
@@ -552,6 +552,48 @@ public static class PeopleKit
     /// <summary>The far version (about 550 triangles instead of 1800), for sidewalks away from the plank.</summary>
     public static Mesh FarMesh(string name) => File.Exists($"{Folder}/LOD1/{name}.fbx") ? models.Mesh("LOD1/" + name) : models.Mesh(name);
     public static Material Material() => models.Material();
+}
+
+/// <summary>
+/// The trainee's partner sitting up in her half of the bed (Tools/Blender/partner_mpfb.py; DESIGN 6.4, 14: wake; user
+/// decision 2026-12-23: she is seen, sitting up with her legs under the duvet, and stays seated). One static, posed mesh
+/// on its own atlas (skin, knit, hair; alpha is smoothness, as in the other kits), modelled in the Bed_Double_Partner
+/// frame: it goes under the Bed at local position 0, rotation 0. Partner.json carries her mouth for the voice.
+/// </summary>
+public static class PartnerKit
+{
+    public const string Folder = "Assets/Models/Partner";
+    public const string Model = "Partner_SittingOnBed";
+    /// <summary>The bed variant with the duvet over her legs (bedroom kit palette), replacing Bed_Double.</summary>
+    public const string Bed = "Bed_Double_Partner";
+    const string AtlasPath = Folder + "/PartnerAtlas.png";
+    /// <summary>Her atlas's largest size on the Quest (ASTC 6x6).</summary>
+    public const int QuestAtlasSize = 2048;
+    /// <summary>
+    /// Comparison only (-partnerLightmap on the command line): bake her into the lightmap instead of lighting her by the
+    /// light probes. The game uses the probes.
+    /// </summary>
+    public static readonly bool Lightmapped = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-partnerLightmap") >= 0;
+    static readonly PaletteModels models = new PaletteModels(Folder, AtlasPath, "Assets/Materials/Site/PartnerAtlas.mat", "PartnerAtlas", 0.15f,
+        atlas: true, lightmapped: Lightmapped, androidMaxSize: QuestAtlasSize);
+    public const string AtlasAsset = AtlasPath;
+
+    [System.Serializable] class PartnerFile { public float[] mouth_bed_unity; }
+
+    public static bool Available => SiteLook.Textured && File.Exists(AtlasPath) && File.Exists($"{Folder}/{Model}.fbx")
+        && File.Exists($"{BedroomKit.Folder}/{Bed}.fbx");
+    public static void Begin() => models.Begin();
+    public static Mesh Mesh() => models.Mesh(Model);
+    public static Material Material() => models.Material();
+
+    /// <summary>Her mouth in the bed's local space (Unity axes), from Partner.json written by partner_mpfb.py.</summary>
+    public static Vector3 Mouth()
+    {
+        var file = JsonUtility.FromJson<PartnerFile>(File.ReadAllText(Folder + "/Partner.json"));
+        var m = file.mouth_bed_unity;
+        if (m == null || m.Length != 3) throw new System.InvalidOperationException("No mouth_bed_unity in Partner.json");
+        return new Vector3(m[0], m[1], m[2]);
+    }
 }
 
 /// <summary>
@@ -667,9 +709,13 @@ public class PaletteModels
     // Atlases whose texture repeats along v (the harness webbing is laid out in metres along the strap, v up to about 3.7).
     readonly bool repeatV;
 
+    // Largest size of an atlas on the Quest (Android override, ASTC 6x6).
+    readonly int androidMaxSize;
+
     public PaletteModels(string folder, string palettePath, string materialPath, string materialName, float specular, bool atlas = false,
-        bool lightmapped = false, bool repeatV = false)
+        bool lightmapped = false, bool repeatV = false, int androidMaxSize = 2048)
     {
+        this.androidMaxSize = androidMaxSize;
         this.repeatV = repeatV;
         this.lightmapped = lightmapped;
         this.atlas = atlas;
@@ -773,7 +819,7 @@ public class PaletteModels
             bool atlasChanged = !importer.mipmapEnabled || importer.textureCompression != TextureImporterCompression.Compressed
                 || importer.filterMode != FilterMode.Trilinear || importer.wrapModeU != TextureWrapMode.Clamp
                 || importer.wrapModeV != wrapV || importer.alphaIsTransparency || importer.maxTextureSize != 4096
-                || !android.overridden || android.maxTextureSize != 2048 || android.format != TextureImporterFormat.ASTC_6x6;
+                || !android.overridden || android.maxTextureSize != androidMaxSize || android.format != TextureImporterFormat.ASTC_6x6;
             if (!atlasChanged) return;
             importer.textureType = TextureImporterType.Default;
             importer.mipmapEnabled = true;
@@ -786,7 +832,7 @@ public class PaletteModels
             importer.maxTextureSize = 4096;
             importer.textureCompression = TextureImporterCompression.Compressed;
             android.overridden = true;
-            android.maxTextureSize = 2048;
+            android.maxTextureSize = androidMaxSize;
             android.format = TextureImporterFormat.ASTC_6x6;
             importer.SetPlatformTextureSettings(android);
             importer.SaveAndReimport();

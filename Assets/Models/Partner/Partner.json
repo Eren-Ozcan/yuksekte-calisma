@@ -1,0 +1,83 @@
+{
+  "name": "Partner_SittingOnBed",
+  "triangles": 8600,
+  "triangles_after_cut_before_decimation": 12374,
+  "bed": "Bed_Double_Partner",
+  "bed_triangles": 4576,
+  "bed_triangles_kit": 4050,
+  "standing_height_m": 1.662,
+  "nearest_vertex_to_eye_m": 0.685,
+  "lap_edge_y_bed_blender": 0.203,
+  "edges_through_duvet_before_cut": 61,
+  "edges_through_duvet": 0,
+  "vertices_inside_duvet_shell": 0,
+  "edges_through_rest_of_bed": 23,
+  "nearest_vertex_under_duvet_cm": 0.0,
+  "duvet_over_mattress_min_cm": 0.3,
+  "duvet_vertices_under_mattress_top": 0,
+  "legwear_vertices_seen_from_eye": {
+    "eye": 0,
+    "left_10cm": 0,
+    "right_10cm": 0,
+    "up_8cm": 0,
+    "down_8cm": 0,
+    "forward_10cm": 0
+  },
+  "hand_lowest_minus_duvet_cm": {
+    "hand_l": 0.2,
+    "hand_r": 0.2
+  },
+  "verts_pressed": 53,
+  "largest_press_cm": 1.5,
+  "rest_girth_cm_trousers_loose": {
+    "thigh_skin": 32.3,
+    "knee_skin": 0.0,
+    "calf_skin": 23.2,
+    "thigh_trousers": 57.3,
+    "knee_trousers": 45.1,
+    "calf_trousers": 40.8
+  },
+  "rest_girth_cm": {
+    "thigh_skin": 32.3,
+    "knee_skin": 0.0,
+    "calf_skin": 23.2,
+    "thigh_trousers": 51.2,
+    "knee_trousers": 36.7,
+    "calf_trousers": 34.2
+  },
+  "gaze_target_below_eye_m": 0.25,
+  "head_bed_blender": [
+    0.392,
+    0.432,
+    1.301
+  ],
+  "eye_bed_blender": [
+    -0.4000000059604645,
+    0.5799999833106995,
+    1.2999999523162842
+  ],
+  "head_from_eye_m": 0.806,
+  "head_left_of_forward_deg": 79.4,
+  "mouth_bed_unity": [
+    -0.28,
+    1.336,
+    -0.466
+  ],
+  "voice_offset_from_bedspot_unity": [
+    -0.68,
+    0.786,
+    0.114
+  ],
+  "seat_bed_unity": [
+    -0.4,
+    0.55,
+    -0.38
+  ],
+  "atlas": "PartnerAtlas.png",
+  "clothes": [
+    "toigo_fisherman_sweater",
+    "toigo_wool_pants"
+  ],
+  "hair": "ponytail01",
+  "skin": "young_caucasian_female"
+}
