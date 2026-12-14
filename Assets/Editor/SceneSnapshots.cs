@@ -805,6 +805,74 @@ public static class SceneSnapshots
     /// </summary>
     public static string[] Only;
 
+    // Where Shoot writes; null: OutputFolder.
+    static string folder;
+
+    /// <summary>
+    /// The partner sitting up in her half of the bed, from the trainee's eye (user decision 2026-12-23):
+    /// -executeMethod SceneSnapshots.RunPartner, or Pipeline.Scene -partnerShots. Output: Logs/wife-integration
+    /// (Logs/wife-integration/lightmap when run with -partnerLightmap). With the probes, look_left and look_down_left
+    /// again with her atlas at 1024 on Android, to choose its size; the importer is put back to 2048 after.
+    /// </summary>
+    public static void RunPartner()
+    {
+        EditorSceneManager.OpenScene(SiteGreyboxBuilder.ScenePath, OpenSceneMode.Single);
+        folder = PartnerKit.Lightmapped ? "Logs/wife-integration/lightmap" : "Logs/wife-integration";
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var settings = AssetDatabase.LoadAssetAtPath<PrototypeSettings>("Assets/Settings/PrototypeSettings.asset");
+            var bedSpot = GameObject.Find("BedSpot");
+            var bedroom = GameObject.Find("Bedroom");
+            var bed = bedroom != null ? bedroom.transform.Find("Bed") : null;
+            var mouth = bed != null ? bed.Find("PartnerMouth") : null;
+            if (settings == null || bedSpot == null || mouth == null) { Debug.LogError("[Snapshots] partner views: settings, BedSpot or PartnerMouth missing"); return; }
+            Vector3 eye = bedSpot.transform.position + Vector3.up * settings.bedHeadAboveMattress;
+            Vector3 face = mouth.position + Vector3.up * 0.06f;
+            Vector3 lap = bed.TransformPoint(new Vector3(-0.30f, 0.70f, 0.0f));
+            Shoot("00_warmup_discard", eye, Quaternion.Euler(5f, 0f, 0f));
+            Shoot("wife_01_eyes_opening", eye, Quaternion.Euler(16f, 8f, 0f));
+            Shoot("wife_02_glance_left", eye, Quaternion.Euler(5f, -35f, 0f));
+            Shoot("wife_03_look_left", eye, Quaternion.LookRotation(face - Vector3.up * 0.12f - eye));
+            Shoot("wife_04_look_down_left", eye, Quaternion.LookRotation(lap - eye));
+            Vector3 room = bedroom.transform.position;
+            Vector3 corner = room + new Vector3(-0.3f, 2.1f, 2.15f);
+            Shoot("wife_05_overview", corner, Quaternion.LookRotation(room + new Vector3(0.3f, 0.4f, -1.2f) - corner));
+            // From the foot of the bed on her side, a little above: the duvet over her legs and her slippers.
+            Vector3 foot = bed.TransformPoint(new Vector3(-1.2f, 1.5f, 1.4f));
+            Shoot("wife_06_from_her_side", foot, Quaternion.LookRotation(bed.TransformPoint(new Vector3(-0.55f, 0.55f, -0.3f)) - foot));
+            Debug.Log($"[Snapshots] partner: eye {eye:F3}, mouth {mouth.position:F3}, eye to mouth {Vector3.Distance(eye, mouth.position):F3} m");
+            if (PartnerKit.Lightmapped) return;
+
+            // The atlas at 1024 on the Quest, for comparison.
+            var importer = (TextureImporter)AssetImporter.GetAtPath(PartnerKit.AtlasAsset);
+            var android = importer.GetPlatformTextureSettings("Android");
+            int kept = android.maxTextureSize;
+            try
+            {
+                android.maxTextureSize = 1024;
+                importer.SetPlatformTextureSettings(android);
+                importer.SaveAndReimport();
+                Shoot("00_warmup_discard", eye, Quaternion.Euler(5f, 0f, 0f));
+                Shoot("wife_03_look_left_atlas1024", eye, Quaternion.LookRotation(face - Vector3.up * 0.12f - eye));
+                Shoot("wife_04_look_down_left_atlas1024", eye, Quaternion.LookRotation(lap - eye));
+                Shoot("wife_07_face_close_atlas1024", eye, Quaternion.LookRotation(face - eye));
+            }
+            finally
+            {
+                android.maxTextureSize = kept;
+                importer.SetPlatformTextureSettings(android);
+                importer.SaveAndReimport();
+            }
+            Shoot("00_warmup_discard", eye, Quaternion.Euler(5f, 0f, 0f));
+            Shoot("wife_07_face_close", eye, Quaternion.LookRotation(face - eye));
+        }
+        finally
+        {
+            folder = null;
+        }
+    }
+
     static void Shoot(string name, Vector3 position, Quaternion rotation, float orthoSize = 0f)
     {
         if (Only != null && !name.StartsWith("00_") && System.Array.FindIndex(Only, o => name.StartsWith(o)) < 0) return;
@@ -831,7 +899,7 @@ public static class SceneSnapshots
         texture.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
         texture.Apply();
         RenderTexture.active = null;
-        File.WriteAllBytes(Path.Combine(OutputFolder, name + ".png"), texture.EncodeToPNG());
+        File.WriteAllBytes(Path.Combine(folder ?? OutputFolder, name + ".png"), texture.EncodeToPNG());
 
         camera.targetTexture = null;
         Object.DestroyImmediate(texture);

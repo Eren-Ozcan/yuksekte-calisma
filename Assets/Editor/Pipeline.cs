@@ -35,6 +35,8 @@ public static class Pipeline
             Step("Audit snapshots", SceneSnapshots.RunAudit);
             SceneSnapshots.Only = null;
         }
+        // -partnerShots: the partner seen from the trainee's eye (Logs/wife-integration; user decision 2026-12-23).
+        if (Array.IndexOf(args, "-partnerShots") >= 0) Step("Partner snapshots", SceneSnapshots.RunPartner);
         if (previewScene) Step("Desktop preview scene", DesktopBuild.MakePreviewScene);
         Debug.Log($"[Pipeline] Scene done in {clock.Elapsed.TotalSeconds:0} s");
     }

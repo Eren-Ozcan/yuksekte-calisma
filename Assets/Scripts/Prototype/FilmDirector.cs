@@ -645,11 +645,8 @@ public class FilmDirector : MonoBehaviour
                 if (bedroom != null) bedroom.ResetBedroom();
                 if (sounds != null) sounds.RainOnWindow(timeline.Time);
                 timeline.Schedule(s.wakeFadeDelay, () => fader.OpenEyes(s.wakeFadeTime));
-                timeline.Schedule(s.slippersDelay, () =>
-                {
-                    if (sounds != null) sounds.SlippersAway(timeline.Time);
-                    if (bedroom != null) bedroom.HallwayLight(s.hallwayLightFadeTime);
-                });
+                // The partner stays seated (user decision 2026-12-23): no slippers walking away, no door, and the
+                // hallway light is already on (BedroomEffects).
                 break;
             case "nightmare":
                 if (bedroom != null) bedroom.MorningLight(s.morningLightFadeTime);

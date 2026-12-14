@@ -5,7 +5,7 @@ using UnityEngine;
 /// through the gap in the curtains and the hallway light through the door left ajar are already in the lightmap. On top
 /// of that, glow sheets (no lighting cost) come up at their moments:
 /// - the morning light: a sunbeam through the curtain gap, from a faint start at the fade-in to full at `nightmare`;
-/// - the hallway light: a warm haze in the door gap, coming up after the slippers walk away.
+/// - the hallway light: a warm haze in the door gap, at full from the start (the partner stays seated, 2026-12-23).
 /// Both are alpha-blended haze sheets; their level scales the alpha.
 /// Rain runs down the window glass (two scrolling streak layers), the same rain as the dream, now harmless.
 /// Glow strength goes through a property block on _BaseColor, so the shared materials stay untouched.
@@ -20,7 +20,7 @@ public class BedroomEffects : MonoBehaviour
     [SerializeField] Renderer[] windowRain;
     [Tooltip("Glow level before its moment (0-1): the room is never dark.")]
     [SerializeField] float morningStart = 0.3f;
-    [SerializeField] float hallwayStart = 0f;
+    [SerializeField] float hallwayStart = 1f;
     [Tooltip("Rain falling outside the window, texture repeats per second, per layer (near, far): about 4 m/s.")]
     [SerializeField] float[] rainSpeeds = { 2.2f, 3f };
 
@@ -28,8 +28,8 @@ public class BedroomEffects : MonoBehaviour
     Color[] morningBase, hallwayBase;
     Vector4[] rainSt;
     float morning, hallway;
-    float morningTarget, hallwayTarget;
-    float morningRate, hallwayRate;
+    float morningTarget;
+    float morningRate;
     float rainClock;
 
     public float MorningLevel => morning;
@@ -66,20 +66,17 @@ public class BedroomEffects : MonoBehaviour
         return colours;
     }
 
-    /// <summary>Back to the state at the fade-in: faint morning light, hallway dark.</summary>
+    /// <summary>Back to the state at the fade-in: faint morning light, the hallway lit.</summary>
     public void ResetBedroom()
     {
         Init();
         morning = morningTarget = morningStart;
-        hallway = hallwayTarget = hallwayStart;
+        hallway = hallwayStart;
         Apply();
     }
 
     /// <summary>The sunbeam through the curtain gap comes up to full (`nightmare`).</summary>
     public void MorningLight(float seconds) => Fade(ref morningTarget, ref morningRate, morning, seconds);
-
-    /// <summary>The hallway light through the door left ajar comes up (after the slippers).</summary>
-    public void HallwayLight(float seconds) => Fade(ref hallwayTarget, ref hallwayRate, hallway, seconds);
 
     static void Fade(ref float target, ref float rate, float current, float seconds)
     {
@@ -93,7 +90,6 @@ public class BedroomEffects : MonoBehaviour
     {
         Init();
         morning = Mathf.MoveTowards(morning, morningTarget, morningRate * dt);
-        hallway = Mathf.MoveTowards(hallway, hallwayTarget, hallwayRate * dt);
         rainClock += dt;
         Apply();
     }

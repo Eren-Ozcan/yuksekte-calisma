@@ -29,8 +29,6 @@ public class SoundCues : MonoBehaviour
         CalmHeartbeat,
         /// <summary>Rain on the bedroom window starts (`wake`; the same rain, now harmless).</summary>
         RainOnWindow,
-        /// <summary>The partner's slippers walking away, then the hallway light through the door left ajar.</summary>
-        SlippersAway,
         /// <summary>Everything stops (cut to black, Idle).</summary>
         StopAll,
         /// <summary>Grit rolls off the slab edge beside the plank (13.3), and lands in the street below.</summary>
@@ -76,7 +74,6 @@ public class SoundCues : MonoBehaviour
     public void RainDip(float time) => Fire(Sound.RainDip, 0f, time);
     public void BootSqueak(float time) => Fire(Sound.BootSqueak, 0f, time);
     public void RainOnWindow(float time) => Fire(Sound.RainOnWindow, 0f, time);
-    public void SlippersAway(float time) => Fire(Sound.SlippersAway, 0f, time);
     public void Grit(float time) => Fire(Sound.Grit, 0f, time);
     public void PlankCreak(float time, float volume) => Fire(Sound.PlankCreak, volume, time);
     public void PlankLanding(float time) => Fire(Sound.PlankLanding, 0f, time);

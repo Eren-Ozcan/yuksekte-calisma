@@ -17,7 +17,7 @@ public class FilmDirectorTests
     const float Speed = 4f;
 
     GameObject root;
-    Transform rig, head, startSpot, bedSpot;
+    Transform rig, head, startSpot, bedSpot, partnerMouth;
     RigPlacement placement;
     CueTimeline timeline;
     FilmDirector director;
@@ -56,6 +56,10 @@ public class FilmDirectorTests
         bedSpot = new GameObject("BedSpot").transform;
         bedSpot.SetParent(root.transform);
         bedSpot.SetPositionAndRotation(new Vector3(0.4f, 0.55f, -601.75f), Quaternion.identity);
+        // Her mouth as Partner.json places it from the trainee's sitting-up spot (voice_offset_from_bedspot_unity).
+        partnerMouth = new GameObject("PartnerMouth").transform;
+        partnerMouth.SetParent(root.transform);
+        partnerMouth.position = bedSpot.position + new Vector3(-0.68f, 0.786f, 0.114f);
 
         rig = new GameObject("Rig").transform;
         rig.SetParent(root.transform);
@@ -148,10 +152,11 @@ public class FilmDirectorTests
         Set(filmAudio, "head", head);
         Set(filmAudio, "feet", feet.transform);
         Set(filmAudio, "bedSpot", bedSpot);
+        Set(filmAudio, "partnerMouth", partnerMouth);
         Set(filmAudio, "seagull", seagull);
         foreach (var field in new[] { "rainLight", "rainHeavy", "windBed", "trafficBelow", "bedroomRain", "roomTone", "rainOnPlank",
             "thunderDistant", "thunderClose", "gustAtNape", "fallRush", "heartbeat", "gritRoll", "carHorn", "gullCall", "gullFlyOff",
-            "gullWings", "slippers", "doorAjar" })
+            "gullWings" })
             Set(filmAudio, field, Clip(field, 1f));
         stressClips = Clips("stress", 8);
         creakClips = Clips("creak", 3);
@@ -804,16 +809,26 @@ public class FilmDirectorTests
         Assert.IsTrue(events.Exists(e => e.clip.name == "fallRush"), "the rush of the fall at kick");
         Assert.IsFalse(filmAudio.SiteSound, "the cut silences the site");
         int afterCut = events.Count;
+        // Her first faint line in the black follows the head (the listener is still 600 m from the bedroom).
+        yield return RunUntil(112.5f);
+        var woman = filmAudio.VoiceSource(2);
+        Assert.IsTrue(woman.isPlaying, "the woman's line plays in the black");
+        Assert.AreEqual(1.02f, Vector3.Distance(woman.transform.position, head.position), 0.05f, "1 m left of the head in the black");
         yield return RunUntil(Cue("wake") - 0.5f);
         Assert.AreEqual(afterCut, events.Count, "silence in the black");
 
         // The woman left of the bed: the voice track is muted under her.
         yield return RunUntil(113f);
         Assert.AreEqual(0f, filmAudio.NarrationLevel, 1e-4f, "voice track muted under the woman");
+        // In the bedroom her voice comes from her mouth (user decision 2026-12-23: she is seen, sitting up beside them).
+        yield return RunUntil(116f);
+        Assert.IsTrue(woman.isPlaying, "still her line");
+        Assert.AreEqual(0f, Vector3.Distance(woman.transform.position, partnerMouth.position), 1e-3f, "from her mouth in the bedroom");
         yield return RunUntil(Cue("nightmare") + 3f);
         Assert.AreEqual(1f, filmAudio.NarrationLevel, 1e-4f, "back for Oh, kabusmuş");
         Assert.IsTrue(events.Exists(e => e.clip.name == "heartbeat" && e.time > Cue("nightmare")), "calm heartbeat in the bedroom");
-        Assert.IsTrue(events.Exists(e => e.clip.name == "slippers"), "slippers walk away");
+        // The partner stays seated (user decision 2026-12-23): no slippers walking away, no door left ajar.
+        Assert.IsFalse(events.Exists(e => e.clip.name == "slippers" || e.clip.name == "doorAjar"), "no slippers, no door");
     }
 
     [UnityTest]
@@ -913,11 +928,11 @@ public class FilmDirectorTests
 
         yield return RunUntil(Cue("wake") + 0.2f);
         Assert.AreEqual(1, sounds.Count(SoundCues.Sound.RainOnWindow));
-        Assert.AreEqual(0f, bedroom.HallwayLevel, 1e-4f, "hallway dark at the wake-up");
+        // The partner stays seated (user decision 2026-12-23): the hallway is lit from the first frame, no fade-up.
+        Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-4f, "hallway lit at the wake-up");
         Assert.Less(bedroom.MorningLevel, 0.5f, "morning light still faint at the wake-up");
-        yield return RunUntil(Cue("wake") + settings.slippersDelay + settings.hallwayLightFadeTime + 0.2f);
-        Assert.AreEqual(1, sounds.Count(SoundCues.Sound.SlippersAway));
-        Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-4f, "hallway light after the slippers");
+        yield return RunUntil(Cue("wake") + 6.3f);
+        Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-4f, "the hallway stays lit");
         yield return RunUntil(Cue("nightmare") + settings.morningLightFadeTime + 0.2f);
         Assert.AreEqual(1f, bedroom.MorningLevel, 1e-4f, "warm morning light at `nightmare`");
         Assert.Greater(sounds.Count(SoundCues.Sound.CalmHeartbeat), 1, "calm heartbeat in the bedroom");

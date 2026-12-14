@@ -1094,21 +1094,36 @@ public class FilmLogicTests
     }
 
     [Test]
-    public void Bedroom_MorningLightAtNightmare_HallwayLightAfterTheSlippers()
+    public void Bedroom_MorningLightAtNightmare_HallwayLitFromTheStart()
     {
+        // The partner stays seated (user decision 2026-12-23): the hallway light is on from the fade-in, never fading.
         var bedroom = Make<BedroomEffects>();
         bedroom.ResetBedroom();
         Assert.Less(bedroom.MorningLevel, 0.5f, "faint at the fade-in");
-        Assert.AreEqual(0f, bedroom.HallwayLevel, 1e-5f, "hallway dark until she leaves");
+        Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-5f, "hallway lit at the fade-in");
         bedroom.MorningLight(settings.morningLightFadeTime);
         bedroom.Step(settings.morningLightFadeTime * 0.5f);
         Assert.That(bedroom.MorningLevel, Is.InRange(0.5f, 0.95f), "comes up over time");
-        bedroom.HallwayLight(settings.hallwayLightFadeTime);
+        Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-5f, "the hallway does not fade");
         bedroom.Step(settings.morningLightFadeTime);
         Assert.AreEqual(1f, bedroom.MorningLevel, 1e-4f);
         Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-4f);
         bedroom.ResetBedroom();
-        Assert.AreEqual(0f, bedroom.HallwayLevel, 1e-5f);
+        Assert.AreEqual(1f, bedroom.HallwayLevel, 1e-5f);
+    }
+
+    [Test]
+    public void Wake_NoSlippersWalkAway_ThePartnerStaysSeated()
+    {
+        // User decision 2026-12-23: she is seen sitting up in bed and stays there; the slippers cue is gone from the
+        // film (the clip asset is kept), and with it the door left ajar.
+        Assert.AreEqual(-1, System.Array.IndexOf(System.Enum.GetNames(typeof(SoundCues.Sound)), "SlippersAway"), "no slippers cue");
+        Assert.IsNull(typeof(SoundCues).GetMethod("SlippersAway"), "nothing can raise it");
+        foreach (var field in new[] { "slippers", "doorAjar" })
+            Assert.IsNull(typeof(FilmAudio).GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic),
+                $"FilmAudio.{field} is gone, so the clip is never played");
+        foreach (var clip in new[] { "sfx_slippers_walk_away", "sfx_door_left_ajar" })
+            Assert.IsNotNull(UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>($"Assets/Audio/Sfx/{clip}.wav"), $"{clip}: the recording is kept");
     }
     // ---- Hand moments and placeholders (DESIGN 11.3, 14: palm, watch, must_cross) ----
 

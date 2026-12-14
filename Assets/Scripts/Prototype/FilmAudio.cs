@@ -108,9 +108,8 @@ public class FilmAudio : MonoBehaviour
     [SerializeField] AudioClip gullCall;
     [SerializeField] AudioClip gullFlyOff;
     [SerializeField] AudioClip gullWings;
-    [SerializeField] AudioClip slippers;
-    [SerializeField] AudioClip doorAjar;
-    [SerializeField] Transform door;
+    [Tooltip("The partner's mouth (under the Bed): her voice plays from here once the trainee is in the bedroom.")]
+    [SerializeField] Transform partnerMouth;
     [Tooltip("Plank stress under the feet (DESIGN 13.3, manifest round 2): stress 01-08 first, then the long creaks.")]
     [SerializeField] AudioClip[] plankStress;
     [SerializeField] AudioClip[] plankCreaks;
@@ -469,11 +468,12 @@ public class FilmAudio : MonoBehaviour
                 s.volume = 1f;
                 break;
             case Placement.LeftOfBed:
-                // The partner, left of the bed, about 1 m from the trainee (heard, never seen). Her first faint
-                // "Hayatim" starts in the black, before the listener is moved into the bedroom (600 m away), so until
-                // then she follows the head, 1 m to its left (it was about 60 dB down and inaudible; audit 2026-12-09).
+                // The partner, sitting up on her half of the bed (user decision 2026-12-23: seen): in the bedroom her
+                // voice comes from her mouth, about 0.8 m from the trainee's head. Her first faint "Hayatim" starts in
+                // the black, before the listener is moved into the bedroom (600 m away), so until then she follows the
+                // head, 1 m to its left (it was about 60 dB down and inaudible; audit 2026-12-09).
                 bool inBedroom = bedSpot != null && Vector3.Distance(HeadPosition, bedSpot.position) < 5f;
-                if (inBedroom) s.transform.position = bedSpot.position + new Vector3(-1f, 0.65f, 0.2f);
+                if (inBedroom) s.transform.position = partnerMouth != null ? partnerMouth.position : bedSpot.position + new Vector3(-1f, 0.65f, 0.2f);
                 else s.transform.position = head != null ? head.TransformPoint(new Vector3(-1f, 0f, 0.2f)) : HeadPosition + Vector3.left;
                 s.minDistance = 1f;
                 s.volume = 1f;
@@ -625,12 +625,6 @@ public class FilmAudio : MonoBehaviour
                 if (windowRainLoop != null && bedroomWindow != null) windowRainLoop.source.transform.position = bedroomWindow.position;
                 StartLoop(windowRainLoop, 0.8f, 1.2f);
                 StartLoop(roomToneLoop, 0.2f, 1.2f);
-                break;
-            case SoundCues.Sound.SlippersAway:
-                // From the left of the bed towards the door (the recede is in the recording), then the door left ajar.
-                if (bedSpot != null) PlayAt(slippers, bedSpot.position + new Vector3(-0.9f, 0.1f, 0.6f), 1f, 1f, 1f);
-                // The door in the pause before "Iyisin, iyi" (123.1 s), quieter: it was on "Vucudunu yokluyorsun" at 0.55.
-                timeline.Schedule(4.9f, () => { if (door != null) PlayAt(doorAjar, door.position, 0.25f, 1f, 1.5f); });
                 break;
             case SoundCues.Sound.PlankCreak:
                 PlayCreak(value);

@@ -173,7 +173,7 @@ public class Slice3AcceptanceFilmTests
         Set(filmAudio, "seagull", seagull);
         foreach (var field in new[] { "rainLight", "rainHeavy", "windBed", "trafficBelow", "bedroomRain", "roomTone", "rainOnPlank",
             "thunderDistant", "thunderClose", "gustAtNape", "fallRush", "heartbeat", "gritRoll", "carHorn", "gullCall", "gullFlyOff",
-            "gullWings", "slippers", "doorAjar" })
+            "gullWings" })
             Set(filmAudio, field, Clip(field, 1f));
         Set(filmAudio, "plankStress", Clips("stress", 8));
         Set(filmAudio, "plankCreaks", Clips("creak", 3));

@@ -560,7 +560,8 @@ public static class SiteGreyboxBuilder
         Ref("plasticSheet", near.Find("PlasticSheet"));
         var room = bedSpot.parent;
         Ref("bedroomWindow", room.Find("WindowSky"));
-        Ref("door", room.Find("Door"));
+        // The partner's voice comes from her mouth once the trainee is in the bedroom (user decision 2026-12-23).
+        Ref("partnerMouth", room.Find("Bed/PartnerMouth"));
 
         // Inner voices and the woman: start times in the recording, from the manifest (Whisper word timestamps). The
         // clips are the loudness-matched copies (Tools/match_voices.py: B and the woman at -20 dBFS voiced RMS, A 2 dB
@@ -626,8 +627,7 @@ public static class SiteGreyboxBuilder
         Ref("gullCall", Sfx("sfx_seagull_call_01"));
         Ref("gullFlyOff", Sfx("sfx_seagull_call_02"));
         Ref("gullWings", Sfx("sfx_seagull_takeoff_wings"));
-        Ref("slippers", Sfx("sfx_slippers_walk_away"));
-        Ref("doorAjar", Sfx("sfx_door_left_ajar"));
+        // sfx_slippers_walk_away and sfx_door_left_ajar are no longer played: the partner stays seated (2026-12-23).
         Clips("plankStress", Sfx("sfx_plank_stress_", 1, 8));
         Clips("plankCreaks", Sfx("sfx_plank_creak_", 6, 8));
         so.ApplyModifiedPropertiesWithoutUndo();
@@ -822,14 +822,14 @@ public static class SiteGreyboxBuilder
     // Door opening 0.90 x 2.05 in the front wall (DoorFrame fits it); the leaf opens into the room.
     const float FrontWall = 0.1f;
     const float DoorLeftX = -1.45f, DoorRightX = -0.55f, DoorHeight = 2.05f;
-    const float DoorAjar = 30f;                         // degrees: the door the partner leaves ajar (DESIGN 14: wake)
+    const float DoorAjar = 30f;                         // degrees: the door stands ajar to the lit hallway (DESIGN 14: wake)
     // Warm light coming in through the curtain gap: from the window, inwards, down and a little towards the bed.
     static readonly Vector3 SunDirection = new Vector3(-1f, -0.6f, -0.45f).normalized;
 
     /// <summary>
     /// The bedroom (DESIGN 6.4, 12.7, 14): warm morning light through a gap in the curtains, rain on the window, a double
-    /// bed with the duvet over the trainee's legs, the partner's side empty and turned back (she is heard, never seen),
-    /// the door to a lit hallway left ajar. Static and baked. Anchors for the bedside clock and the chair with the work
+    /// bed with the duvet over both of them, the partner sitting up on her half (user decision 2026-12-23: she is seen
+    /// and stays seated; her slippers on the floor by her side), the door to a lit hallway ajar. Static and baked. Anchors for the bedside clock and the chair with the work
     /// clothes. Returns the trainee's spot: on the mattress top under the eye, which is just above the pillow, facing the
     /// foot of the bed.
     /// </summary>
@@ -928,9 +928,30 @@ public static class SiteGreyboxBuilder
             plate.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.ShadowsOnly;
         }
 
-        // Bed: headboard against the back wall, foot towards the door; the trainee's half is +x.
-        var bed = KitPiece("Bed_Double", root, o + new Vector3(0f, 0f, -d / 2f - BedHeadboardZ + 0.01f), Quaternion.identity);
+        // Bed: headboard against the back wall, foot towards the door; the trainee's half is +x. With the partner, the
+        // kit's Bed_Double_Partner (the same frame, mattress and pillows; the duvet over her legs, no thrown-back corner).
+        bool partner = PartnerKit.Available;
+        float bedZ = -d / 2f - BedHeadboardZ + 0.01f;
+        var bed = KitPiece(partner ? PartnerKit.Bed : "Bed_Double", root, o + new Vector3(0f, 0f, bedZ), Quaternion.identity);
         bed.name = "Bed";
+        if (partner)
+        {
+            // She sits up on her half (-x), modelled in the bed's own frame: local position 0, rotation 0. Static and
+            // contributing to the bake (her shadow on the duvet and the headboard), lit by the light probes: a lightmap
+            // on a figure's many small UV charts comes out blotchy (the curtains' lesson).
+            PartnerKit.Begin();
+            var figure = new GameObject("Partner");
+            figure.transform.SetParent(bed.transform, false);
+            figure.AddComponent<MeshFilter>().sharedMesh = PartnerKit.Mesh();
+            var figureRenderer = figure.AddComponent<MeshRenderer>();
+            figureRenderer.sharedMaterial = PartnerKit.Material();
+            ConfigureStatic(figure, figure.name, bed.transform);
+            if (!PartnerKit.Lightmapped) figureRenderer.receiveGI = ReceiveGI.LightProbes;
+            // Her mouth: where her voice plays from in the bedroom (FilmAudio, Placement.LeftOfBed).
+            var mouth = new GameObject("PartnerMouth").transform;
+            mouth.SetParent(bed.transform, false);
+            mouth.localPosition = PartnerKit.Mouth();
+        }
         float nightstandZ = -d / 2f + 0.2f + 0.01f;
         KitPiece("Nightstand", root, o + new Vector3(1.15f, 0f, nightstandZ), Quaternion.identity).name = "NightstandRight";
         KitPiece("Nightstand", root, o + new Vector3(-1.15f, 0f, nightstandZ), Quaternion.identity).name = "NightstandLeft";
@@ -943,7 +964,10 @@ public static class SiteGreyboxBuilder
         KitPiece("FramedPicture", root, o + new Vector3(1.0f, 1.5f, d / 2f), Quaternion.Euler(0f, 180f, 0f));
         // The ceiling lamp in the middle of the room, off: no light source.
         KitPiece("CeilingLamp", root, o + new Vector3(0f, height, 0f), Quaternion.identity);
-        // Slippers_Pair is not placed: the partner walks away in them (DESIGN 14: wake, heard, never seen).
+        // Her slippers on the floor by her side of the bed, level with her hips, toes turned out from the bed (she has
+        // not got up yet). Below the mattress edge, so the bed hides them from the trainee's eye on the other half.
+        if (partner)
+            KitPiece("Slippers_Pair", root, o + new Vector3(-1.12f, 0f, bedZ - 0.15f), Quaternion.Euler(0f, -70f, 0f)).name = "Slippers";
 
         var lamp = new GameObject("MorningLight").AddComponent<Light>();
         lamp.transform.SetParent(root, true);
@@ -989,6 +1013,12 @@ public static class SiteGreyboxBuilder
             foreach (float y in new[] { 0.3f, 1.3f, 2.3f })
                 foreach (float z in new[] { -1.8f, 0f, 1.8f })
                     positions.Add(o + new Vector3(x, y, z));
+        // Around the partner (lit by these probes): over her lap, at her head, beside her, between her and the trainee.
+        // All in the open air, none inside the bed or her.
+        Vector3 bedAt = o + new Vector3(0f, 0f, bedZ);
+        foreach (var local in new[] { new Vector3(-0.4f, 0.95f, 0.05f), new Vector3(-0.4f, 1.6f, -0.35f), new Vector3(-0.95f, 1.1f, -0.4f),
+                                      new Vector3(-0.05f, 1.15f, -0.25f), new Vector3(-0.45f, 1.25f, 0.35f) })
+            positions.Add(bedAt + local);
         probes.probePositions = positions.ToArray();
 
         // Placement anchors for props from Blender (DESIGN 14: wake). Empty transforms; +z faces the trainee.

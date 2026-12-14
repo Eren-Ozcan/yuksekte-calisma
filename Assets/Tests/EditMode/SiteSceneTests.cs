@@ -291,7 +291,6 @@ public class SiteSceneTests
         var door = room.Find("Door");
         Assert.Greater(Mathf.Abs(Mathf.DeltaAngle(room.Find("DoorFrame").eulerAngles.y, door.eulerAngles.y)), 10f, "the door is left ajar");
         Assert.Less(door.GetComponent<Renderer>().bounds.center.z, room.Find("DoorFrame").position.z, "it opens into the room");
-        Assert.IsNull(room.Find("PartnerHead"), "the partner is heard, never seen");
 
         var effects = Field<BedroomEffects>(director, "bedroom");
         Assert.AreNotEqual(room, effects.transform.parent, "the moving glows are kept out of the baked room");
@@ -308,6 +307,64 @@ public class SiteSceneTests
                 Assert.IsTrue(r.sharedMaterial.shader.isSupported, $"{r.name}: shader compiles");
             }
         }
+    }
+
+    [Test]
+    public void Bedroom_ThePartnerSitsUpInHerHalf_HerSlippersByTheBed_HerVoiceFromHerMouth()
+    {
+        // User decision 2026-12-23: she is seen, sitting up on her half (-x) with her legs under the duvet, and stays.
+        var director = Object.FindFirstObjectByType<FilmDirector>();
+        var bedSpot = Field<Transform>(director, "bedSpot");
+        var room = bedSpot.parent;
+        var bed = room.Find("Bed");
+        Assert.IsNotNull(bed, "the bed keeps its name");
+        Assert.AreEqual("Bed_Double_Partner", bed.GetComponent<MeshFilter>().sharedMesh.name, "the bed variant with the duvet over her legs");
+        var partner = bed.Find("Partner");
+        Assert.IsNotNull(partner, "the partner under the Bed");
+        Assert.AreEqual(Vector3.zero, partner.localPosition, "modelled in the bed's frame: local position 0");
+        Assert.AreEqual(Quaternion.identity, partner.localRotation, "and rotation 0");
+        var renderer = partner.GetComponent<MeshRenderer>();
+        Assert.IsNotNull(renderer, "she is drawn");
+        Assert.IsTrue(renderer.enabled && partner.gameObject.activeInHierarchy, "and visible");
+        Assert.IsTrue(renderer.sharedMaterial.shader.isSupported, "her shader compiles");
+        Assert.IsNotNull(renderer.sharedMaterial.GetTexture("_BaseMap"), "her atlas");
+        Assert.AreEqual(ReceiveGI.LightProbes, renderer.receiveGI, "lit by the light probes, like the curtains");
+        var mesh = partner.GetComponent<MeshFilter>().sharedMesh;
+        int triangles = 0;
+        for (int sub = 0; sub < mesh.subMeshCount; sub++) triangles += (int)(mesh.GetIndexCount(sub) / 3);
+        Assert.Less(triangles, 9000, "her triangle budget (8,600 from partner_mpfb.py)");
+        int bedTriangles = (int)(bed.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3);
+        Assert.Less(bedTriangles, 5000, "the bed variant's budget (4,576)");
+        // On her half, sitting on the mattress, her head about at the trainee's head height.
+        var b = renderer.bounds;
+        Vector3 head = bedSpot.position + Vector3.up * settings.bedHeadAboveMattress;
+        Assert.Less(b.center.x, bed.position.x, "on her half, left of the trainee");
+        Assert.Greater(b.max.y, head.y - 0.15f, "sitting up");
+        Assert.Less(b.max.y, head.y + 0.35f, "not standing");
+        Assert.GreaterOrEqual(b.min.y, bed.position.y + 0.3f, "on the mattress, not through the floor");
+
+        // Her mouth: the voice's place in the bedroom.
+        var audio = Object.FindFirstObjectByType<FilmAudio>();
+        var mouth = Field<Transform>(audio, "partnerMouth");
+        Assert.AreSame(bed.Find("PartnerMouth"), mouth, "FilmAudio.partnerMouth is the anchor under the Bed");
+        Assert.IsTrue(b.Contains(mouth.position), "the mouth inside her bounds");
+        Assert.Greater(mouth.position.y, b.max.y - 0.3f, "at her head");
+        Assert.That(Vector3.Distance(mouth.position, head), Is.InRange(0.5f, 1.1f), "within arm's reach of the trainee's head");
+
+        // Her slippers on the floor by her side, beside the bed, not under it.
+        var slippers = room.Find("Slippers");
+        Assert.IsNotNull(slippers, "Slippers_Pair placed");
+        var s = slippers.GetComponent<Renderer>().bounds;
+        var floor = room.Find("Floor").GetComponent<Renderer>().bounds;
+        Assert.AreEqual(floor.max.y, s.min.y, 0.02f, "on the floor");
+        Assert.Less(s.max.y, floor.max.y + 0.12f, "flat on it");
+        Assert.Less(s.max.x, bed.GetComponent<Renderer>().bounds.min.x + 0.03f, "beside the bed on her side, not under it");
+        Assert.Less(Mathf.Abs(s.center.z - b.center.z), 0.6f, "level with her");
+        Assert.Greater(s.min.x, floor.min.x + 0.05f, "inside the room");
+
+        // She stays seated: the hallway light is on from the bedroom's first frame, in the scene's own BedroomEffects.
+        var effects = Field<BedroomEffects>(director, "bedroom");
+        Assert.AreEqual(1f, new SerializedObject(effects).FindProperty("hallwayStart").floatValue, 1e-5f, "hallway lit from the start");
     }
 
     /// <summary>Under a placement anchor (BedsideClockAnchor, WorkClothesChairAnchor): a prop placeholder.</summary>
@@ -1136,9 +1193,9 @@ public class SiteSceneTests
         var audio = Object.FindFirstObjectByType<FilmAudio>();
         Assert.IsNotNull(audio, "FilmAudio");
         foreach (var field in new[] { "settings", "timeline", "sounds", "narration", "head", "feet", "bedSpot", "seagull", "truck", "tarp",
-            "plasticSheet", "bedroomWindow", "door", "rainLight", "rainHeavy", "windBed", "trafficBelow", "bedroomRain", "roomTone",
+            "plasticSheet", "bedroomWindow", "partnerMouth", "rainLight", "rainHeavy", "windBed", "trafficBelow", "bedroomRain", "roomTone",
             "rainOnPlank", "tarpFlap", "plasticFlap", "thunderDistant", "thunderClose", "gustAtNape", "fallRush", "heartbeat",
-            "gritRoll", "truckPass", "carHorn", "gullCall", "gullFlyOff", "gullWings", "slippers", "doorAjar" })
+            "gritRoll", "truckPass", "carHorn", "gullCall", "gullFlyOff", "gullWings" })
             Assert.IsNotNull(Field<Object>(audio, field), $"FilmAudio.{field}");
         var so = new SerializedObject(audio);
         foreach (var (field, count) in new[] { ("gusts", 4), ("bootSqueaks", 1), ("gritHits", 3), ("carPasses", 3), ("plankStress", 8), ("plankCreaks", 3) })
