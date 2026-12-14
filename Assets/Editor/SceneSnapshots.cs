@@ -199,6 +199,13 @@ public static class SceneSnapshots
         Shoot("20_site_props_left", start, Quaternion.Euler(38f, -65f, 0f));
         Shoot("20_site_props_right", start, Quaternion.Euler(38f, 65f, 0f));
         Shoot("20_site_props_behind", start, Quaternion.Euler(12f, 180f, 0f));
+        // Model pass 2026-12-23: the helmet close up (SiteDetails puts it at (-1.75, 0, -1.4) on the slab), the street
+        // trees from the start spot (neighbourhood curb at z = 13.3, |x| >= 9, bases 8.85 m below the slab) and one at street level.
+        Vector3 helmet = new Vector3(-1.75f, 0.1f, -1.4f), helmetFrom = helmet + new Vector3(0.55f, 0.45f, 0.5f);
+        Shoot("22_helmet_close", helmetFrom, Quaternion.LookRotation(helmet - helmetFrom));
+        Shoot("22_street_trees_from_start", start, Quaternion.Euler(26f, -42f, 0f));
+        Vector3 curb = new Vector3(-30f, -5.5f, 13.3f), curbFrom = new Vector3(-9f, -7.4f, 16.5f);   // from the main road along the curb row
+        Shoot("22_street_trees_street_level", curbFrom, Quaternion.LookRotation(curb - curbFrom));
         // The harness on its pallet stack (DESIGN 5, package 8): the start view turned right and down, a close one, and
         // the start view at the peak of the `harness` lightning flash.
         var harness = GameObject.Find("Harness");

@@ -12,7 +12,8 @@
 # through a narrow column on upward branches, and then turned into cards the same way.
 #
 # Output: Assets/Models/Trees/<name>.fbx and TreesAtlas.png (alpha = leaf coverage, for alpha clipping, cull off),
-# plus Logs/blender/trees_preview.png.
+# plus Logs/blender/trees_preview.png. With --out <dir> the FBX, the atlas and the previews go to <dir> instead (staging
+# for a preview before anything reaches Assets); the tiles stay in Logs/blender/tree_tiles.
 import math
 import os
 import sys
@@ -23,11 +24,15 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+STAGING = None
+if "--out" in args:
+    STAGING = args[args.index("--out") + 1]
+    del args[args.index("--out"):args.index("--out") + 2]
 ROOT = args[0] if args else os.getcwd()
 SOURCE = args[1] if len(args) > 1 else os.path.expanduser("~/Tools/polyhaven")
-OUT = os.path.join(ROOT, "Assets", "Models", "Trees")
-PREVIEW = os.path.join(ROOT, "Logs", "blender")
-TILES = os.path.join(PREVIEW, "tree_tiles")
+OUT = STAGING or os.path.join(ROOT, "Assets", "Models", "Trees")
+PREVIEW = STAGING or os.path.join(ROOT, "Logs", "blender")
+TILES = os.path.join(ROOT, "Logs", "blender", "tree_tiles")
 for d in (OUT, PREVIEW, TILES):
     os.makedirs(d, exist_ok=True)
 
@@ -37,7 +42,7 @@ CLUSTERS = 28
 POPLAR_CLUSTERS = 24
 TWIGS = 240
 YAWS = (0.0, 60.0, 120.0)   # three upright cards per cluster: one is always within 30 degrees of facing the eye
-TRUNK_TRIS = 260   # mostly hidden under the crown; 700 cost 9k triangles over the street trees
+TRUNK_TRIS = 150   # mostly hidden under the crown and seen from 15-40 m; 260 until the 2026-12-23 model pass
 
 # name, scan, target height (m)
 SCANS = [
@@ -381,7 +386,8 @@ def build_atlas(tile_paths, bark_colours):
 
 def make_mesh(name, cards, trunk, bark_rect, rects, crown):
     """Cards get normals bent outwards from the crown centre (ellipsoid), so Unity lights the crown as a volume
-    (bright on the sky side, darker underneath) instead of as flat planes; the trunk keeps its own normals."""
+    (bright on the sky side, darker underneath) instead of as flat planes; the trunk is smooth shaded (vertex
+    normals), so the decimated scan reads as round bark instead of facets."""
     centre, half = crown
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
@@ -425,7 +431,7 @@ def make_mesh(name, cards, trunk, bark_rect, rects, crown):
                 # A little more "up" than the pure radial direction: the crown top catches the sky.
                 normals.append((d + Vector((0, 0, 0.35))).normalized())
             else:
-                normals.append(poly.normal.copy())
+                normals.append(me.vertices[me.loops[li].vertex_index].normal.copy())
     me.attributes.remove(me.attributes["card"])
     me.normals_split_custom_set(normals)
     ob = bpy.data.objects.new(name, me)

@@ -424,10 +424,85 @@ def helmet_shell(b, peak=True, sides=16):
     b.transform(m0, Matrix.Translation((0, 0, 0.0)))
 
 
+def helmet_shell_v2(b, sides=18):
+    """
+    Work helmet v2 (model pass 2026-12-23) for the helmet left on the slab: the trainee sees it from about 2 m, lying on
+    its side with the inside turned up. Shell 21 x 26 cm (longer than wide), 13 cm high over the brim, slightly squared
+    in plan; a 5 cm front peak drooping a little, a narrow brim with an upturned rain lip round the rest; a raised
+    centre ridge; inside a 5 mm thick shell, a dark headband and two grey suspension straps crossing under the crown.
+    Built upright with the brim at z = 0, peak at -Y.
+    v1 (helmet_shell) stays for the bedroom chair.
+    """
+    A, B, C, n = 0.100, 0.128, 0.122, 2.4
+
+    def plan(t):
+        c, s = math.cos(t), math.sin(t)
+        return math.copysign(abs(c) ** (2 / n), c), math.copysign(abs(s) ** (2 / n), s)
+
+    def peak(t):
+        front = max(0.0, -math.sin(t))
+        return 0.014 + 0.05 * front ** 3, 0.018 * front ** 2   # brim reach, droop
+
+    def dome_z(x, y):
+        k = (abs(x / A) ** n + abs(y / B) ** n) ** (1 / n)
+        return C * math.sqrt(max(0.0, 1 - min(1.0, k) ** 2)) + 0.006
+
+    ts = [2 * math.pi * i / sides for i in range(sides)]
+    rings = []
+
+    def ring(fn):
+        rings.append([b.bm.verts.new(fn(t)) for t in ts])
+
+    for phi in (80, 60, 38, 18, 0):   # outer dome, top down
+        k, z = math.cos(math.radians(phi)), C * math.sin(math.radians(phi)) + 0.006
+        ring(lambda t, k=k, z=z: (A * k * plan(t)[0], B * k * plan(t)[1], z))
+    ring(lambda t: (A * plan(t)[0], B * plan(t)[1], 0.0))
+    for dz, dr in ((0.0, 0.0), (0.005, 0.002), (-0.004, 0.003)):   # brim edge: top, upturned rain lip, underside
+        ring(lambda t, dz=dz, dr=dr: ((A + peak(t)[0] + dr) * plan(t)[0], (B + peak(t)[0] + dr) * plan(t)[1],
+                                      dz - peak(t)[1]))
+    ring(lambda t: ((A - 0.005) * plan(t)[0], (B - 0.005) * plan(t)[1], -0.004))
+    for phi in (0, 45):   # inside, bottom up
+        k, z = math.cos(math.radians(phi)), (C - 0.006) * math.sin(math.radians(phi)) + 0.002
+        ring(lambda t, k=k, z=z: ((A - 0.005) * k * plan(t)[0], (B - 0.005) * k * plan(t)[1], z))
+    top = b.bm.verts.new((0, 0, C + 0.006))
+    inner_top = b.bm.verts.new((0, 0, C - 0.004))
+    for i in range(sides):
+        j = (i + 1) % sides
+        b.face([top, rings[0][i], rings[0][j]], "helmet_white")
+        b.face([inner_top, rings[-1][j], rings[-1][i]], "helmet_white")
+    for ra, rb in zip(rings, rings[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides
+            b.face([ra[i], rb[i], rb[j], ra[j]], "helmet_white")
+    # Centre ridge, front to back over the crown (4 sides, sunk half into the shell).
+    pts = [(0.0, y, dome_z(0.0, y) + 0.001) for y in (-0.10, -0.05, 0.0, 0.05, 0.105)]
+    b.tube(pts, 0.0055, "helmet_white", sides=4, radii=[0.003, 0.0055, 0.0055, 0.0055, 0.003])
+    # Headband: a dark strip round the head inside the brim, two-sided.
+    band = []
+    for t in ts + ts[:1]:
+        px, py = plan(t)
+        band.append([((A - 0.016) * px, (B - 0.016) * py, 0.004), ((A - 0.016) * px, (B - 0.016) * py, 0.034)])
+    grid = [[band[i][0] for i in range(len(band))], [band[i][1] for i in range(len(band))]]
+    b.sheet(grid, lambda i, j: "dark_plastic")
+    # Suspension: two straps crossing under the crown, 2 cm wide, two-sided.
+    for t0 in (math.radians(45), math.radians(135)):
+        d = Vector((math.cos(t0), math.sin(t0), 0))
+        w = Vector((-math.sin(t0), math.cos(t0), 0)) * 0.011
+        px, py = plan(t0)
+        reach = math.hypot((A - 0.016) * px, (B - 0.016) * py)
+        row_l, row_r = [], []
+        for k in range(7):
+            s_ = -1 + 2 * k / 6
+            p = d * (reach * s_ * 0.98) + Vector((0, 0, 0.034 + (C - 0.034 - 0.030) * math.cos(s_ * math.pi / 2) ** 0.7))
+            row_l.append(tuple(p - w))
+            row_r.append(tuple(p + w))
+        b.sheet([row_l, row_r], lambda i, j: "frame")
+
+
 def helmet_on_side():
     """The white work helmet lying on its side on the slab, peak towards -Y. Origin: on the ground under its centre."""
     b = Builder()
-    helmet_shell(b)
+    helmet_shell_v2(b)
     m = rot("Y", 78) @ rot("Z", -15)
     b.transform(set(), m)  # empty mark: move the whole shell
     ground_and_centre(b)
@@ -756,122 +831,236 @@ def hazard_tape_loose():
 
 # ---------------------------------------------------------------- seagull
 
+# Gull v2 (model pass 2026-12-23): the standing gull is seen from about 1.6 m beside the plank start (must_cross), so
+# the body is a smooth loft (12 sides, 19 stations) with a steep forehead, a raised head on a short neck, a deep bill
+# with the red gonys spot, folded wings as separate lens-shaped panels (grey, a white trailing edge, black primaries
+# crossing over the tail with white tips), round eyes, yellow legs and webbed three-toed feet. The flying gull shares
+# the body (head forward, legs tucked) and has aerofoil wings bent at the wrist, with white trailing edges, black hands
+# and a white mirror. Names, origins, pivots and axes are as in v1.
+
+GULL_SIDES = 12
+GULL_BILL_FROM = 14   # first station of the bill (yellow)
 GULL_SECTIONS = [
-    # y (front is -Y), half width, half height, z centre
-    (0.27, 0.030, 0.008, 0.002),
-    (0.20, 0.045, 0.018, 0.002),
-    (0.11, 0.058, 0.042, 0.0),
-    (0.01, 0.068, 0.058, -0.002),
-    (-0.08, 0.064, 0.058, 0.004),
-    (-0.15, 0.044, 0.044, 0.020),
-    (-0.20, 0.039, 0.041, 0.034),
-    (-0.240, 0.031, 0.033, 0.037),
-    (-0.258, 0.013, 0.014, 0.033),
-    (-0.305, 0.004, 0.008, 0.027),
+    # y (front is -Y), half width, half height above / below the centre, z centre standing, z centre flying
+    (0.250, 0.028, 0.004, 0.004, 0.030, 0.012),
+    (0.215, 0.035, 0.008, 0.009, 0.028, 0.012),
+    (0.175, 0.044, 0.017, 0.019, 0.022, 0.010),
+    (0.125, 0.055, 0.032, 0.036, 0.012, 0.006),
+    (0.070, 0.063, 0.046, 0.050, 0.004, 0.002),
+    (0.015, 0.067, 0.054, 0.058, 0.000, 0.000),
+    (-0.040, 0.067, 0.055, 0.061, 0.002, 0.001),
+    (-0.090, 0.060, 0.051, 0.056, 0.010, 0.004),
+    (-0.130, 0.048, 0.044, 0.044, 0.026, 0.008),
+    (-0.160, 0.042, 0.038, 0.036, 0.042, 0.012),
+    (-0.185, 0.037, 0.037, 0.033, 0.054, 0.016),
+    (-0.210, 0.035, 0.036, 0.031, 0.061, 0.019),
+    (-0.235, 0.031, 0.031, 0.027, 0.064, 0.020),
+    (-0.255, 0.021, 0.022, 0.019, 0.062, 0.018),
+    (-0.268, 0.0105, 0.0095, 0.0115, 0.059, 0.014),
+    (-0.290, 0.0075, 0.0075, 0.0110, 0.056, 0.011),
+    (-0.306, 0.0058, 0.0065, 0.0072, 0.055, 0.010),
+    (-0.318, 0.0032, 0.0045, 0.0040, 0.051, 0.006),
 ]
+GULL_TIP = (-0.325, 0.046, 0.001)   # y, z standing, z flying: the hooked bill tip
+
+
+def gull_ring_point(sec, a, flying):
+    """A point of a body section at angle a (0 = top, pi/2 = the bird's +x side), slightly squared off (n = 2.4)."""
+    y, hw, ht, hb, zs, zf = sec
+    s, c = math.sin(a), math.cos(a)
+    e = 2.0 / 2.4
+    x = hw * math.copysign(abs(s) ** e, s)
+    z = (zs if not flying else zf) + (ht if c > 0 else hb) * math.copysign(abs(c) ** e, c)
+    return Vector((x, y, z))
 
 
 def gull_body(b, standing):
-    """Lofted body, head and beak; grey back for the flying pose (the folded wings cover it when standing)."""
-    sides = 10
-    secs = GULL_SECTIONS
+    """
+    Lofted body, head and bill (one closed surface). White, with a grey mantle on the back (under the folded wings when
+    standing), a yellow bill with the red gonys spot on the lower mandible, and round dark eyes.
+    """
+    flying = not standing
+    n = GULL_SIDES
     rings = []
-    for y, hw, hh, zc in secs:
-        rings.append([b.bm.verts.new((hw * math.cos(2 * math.pi * k / sides + math.pi / 2) * -1,
-                                      y, zc + hh * math.sin(2 * math.pi * k / sides + math.pi / 2)))
-                      for k in range(sides)])
+    for sec in GULL_SECTIONS:
+        rings.append([b.bm.verts.new(gull_ring_point(sec, 2 * math.pi * k / n, flying)) for k in range(n)])
+    tail = b.bm.verts.new((0.0, GULL_SECTIONS[0][0] + 0.004, GULL_SECTIONS[0][5 if flying else 4]))
+    tip = b.bm.verts.new((0.0, GULL_TIP[0], GULL_TIP[2] if flying else GULL_TIP[1]))
     for i, (ra, rb) in enumerate(zip(rings, rings[1:])):
-        for k in range(sides):
-            j = (k + 1) % sides
-            top = math.sin(2 * math.pi * (k + 0.5) / sides + math.pi / 2) > 0.55
-            y = (secs[i][0] + secs[i + 1][0]) / 2
+        y = (GULL_SECTIONS[i][0] + GULL_SECTIONS[i + 1][0]) / 2
+        for k in range(n):
+            j = (k + 1) % n
+            a = 2 * math.pi * (k + 0.5) / n
+            top = math.cos(a)
             part = "gull_white"
-            if i >= 8:
-                # Yellow bill with the red spot on the lower mandible.
-                part = "beak_red" if k == sides // 2 else "beak_yellow"
-            elif top and -0.10 < y < 0.15 and not standing:
-                part = "gull_grey"
-            b.face([ra[k], ra[j], rb[j], rb[k]], part)
-    b.face(list(reversed(rings[0])), "gull_white")
-    b.face(rings[-1], "beak_yellow")
-    # Eyes: small dark quads on the head sides.
+            if i >= GULL_BILL_FROM:
+                part = "beak_red" if (i == GULL_BILL_FROM + 1 and top < -0.5) else "beak_yellow"
+            elif top > 0.45 and -0.125 < y < 0.15:
+                part = "gull_grey"   # mantle
+            b.face([ra[k], rb[k], rb[j], ra[j]], part)
+    for k in range(n):
+        j = (k + 1) % n
+        b.face([rings[0][j], tail, rings[0][k]], "gull_white")
+        b.face([rings[-1][k], tip, rings[-1][j]], "beak_yellow")
+    # Eyes: dark discs on the head sides, 1.1 cm across, 1.5 mm proud of the surface, facing out and a little forward.
+    sec = GULL_SECTIONS[12]
     for s in (-1, 1):
-        y, z = -0.218, 0.054
-        x = s * 0.034
-        q = [(x, y - 0.006, z - 0.005), (x, y + 0.006, z - 0.005), (x, y + 0.006, z + 0.005), (x, y - 0.006, z + 0.005)]
-        vs = [b.bm.verts.new((p[0] + s * 0.001, p[1], p[2])) for p in q]
-        f = b.face(vs if s > 0 else list(reversed(vs)), "eye", fixed=True)
-        if f:
-            f.normal_update()
-            if f.normal.x * s < 0:
-                f.normal_flip()
+        a = s * math.acos(0.32)
+        p = gull_ring_point(sec, a, flying)
+        normal = Vector((s * 0.93, -0.30, 0.20)).normalized()
+        u = normal.cross(Vector((0, 0, 1))).normalized()
+        v = normal.cross(u).normalized()
+        centre = p + normal * 0.0015 + Vector((0, 0.003, 0))
+        vs = [b.bm.verts.new(centre + (u * math.cos(2 * math.pi * k / 6) + v * math.sin(2 * math.pi * k / 6)) * 0.0055)
+              for k in range(6)]
+        c = b.bm.verts.new(centre + normal * 0.0008)
+        for k in range(6):
+            f = b.face([vs[k], vs[(k + 1) % 6], c], "eye", fixed=True)
+            if f is not None:
+                f.normal_update()
+                if f.normal.dot(normal) < 0:
+                    f.normal_flip()
+
+
+def gull_folded_wing(b, side):
+    """
+    A folded wing on the standing gull: a lens-shaped panel over the upper side of the body from the shoulder, its
+    primaries crossing over the tail to 6 cm past it. Grey with a thin white skirt along the lower rim and the white
+    tertial crescent at the back, black primaries with white tips. Stations are the panel's top and bottom edge
+    (x, z) for the +x side and its half thickness, read off the standing body sections.
+    """
+    stations = [  # y, top (x, z), bottom (x, z), half thickness, part
+        (-0.060, (0.020, 0.064), (0.058, 0.022), 0.005, "gull_grey"),
+        (0.000, (0.020, 0.060), (0.071, -0.012), 0.007, "gull_grey"),
+        (0.060, (0.018, 0.056), (0.068, -0.008), 0.007, "gull_grey"),
+        (0.110, (0.016, 0.050), (0.060, 0.004), 0.007, "tertials"),
+        (0.150, (0.010, 0.046), (0.046, 0.018), 0.006, "gull_black"),
+        (0.200, (0.006, 0.044), (0.034, 0.030), 0.005, "gull_black"),
+        (0.250, (0.004, 0.043), (0.024, 0.036), 0.004, "gull_black"),
+        (0.290, (0.003, 0.042), (0.014, 0.038), 0.003, "gull_white"),
+        (0.310, (0.002, 0.041), (0.008, 0.039), 0.002, "gull_white"),
+    ]
+    angles = [math.radians(d) for d in (0, 70, 145, 180, 250, 310)]   # the lower rim face (145-180) is narrow
+    m = len(angles)
+    loops = []
+    for y, (xt, zt), (xb, zb), t, part in stations:
+        top, bottom = Vector((side * xt, y, zt)), Vector((side * xb, y, zb))
+        d = top - bottom
+        u = d.normalized()
+        out = Vector((side * abs(d.z), 0, abs(d.x))).normalized()
+        c = (top + bottom) / 2 + out * t * 0.6
+        a = d.length / 2 + 0.003
+        loops.append([b.bm.verts.new(c + u * a * math.cos(w) + out * t * math.sin(w)) for w in angles])
+    shoulder = b.bm.verts.new((side * 0.034, -0.112, 0.046))
+    tipv = b.bm.verts.new((side * 0.003, 0.324, 0.040))
+    for k in range(m):
+        j = (k + 1) % m
+        b.face([shoulder, loops[0][k], loops[0][j]], "gull_grey")
+        b.face([loops[-1][k], tipv, loops[-1][j]], "gull_white")
+    for i, (ra, rb) in enumerate(zip(loops, loops[1:])):
+        part = stations[i][4]
+        for k in range(m):
+            j = (k + 1) % m
+            # k 0-2 face out (0 top, 2 the lower rim), k 3-5 lie against the body.
+            p = part
+            if part in ("gull_grey", "tertials"):
+                p = "gull_white" if (k == 2 or (part == "tertials" and k == 0)) else "gull_grey"
+            b.face([ra[k], rb[k], rb[j], ra[j]], p)
 
 
 def gull_wing(side):
     """
     One extended wing in its own frame: the shoulder joint at the origin, span along +X for the right wing (side 1)
-    and -X for the left. Grey on top with a white trailing edge, black tip with a white spot, pale underneath.
+    and -X for the left. An aerofoil (6 points a station) bent up to the wrist and down to the tip, the hand swept
+    back. Grey on top with a white trailing edge on the arm; black hand with a white mirror near the tip; white
+    underneath with grey and black primaries.
     """
     b = Builder()
-    stations = [  # x, leading y, trailing y, z, thickness
-        (0.00, -0.065, 0.10, 0.000, 0.016),
-        (0.25, -0.075, 0.09, 0.025, 0.014),
-        (0.42, -0.060, 0.075, 0.035, 0.010),
-        (0.56, -0.035, 0.065, 0.015, 0.006),
-        (0.68, 0.010, 0.040, -0.005, 0.003),
+    stations = [  # x, leading edge y, trailing edge y, z, thickness
+        (0.00, -0.060, 0.110, 0.000, 0.022),
+        (0.07, -0.064, 0.112, 0.007, 0.020),
+        (0.15, -0.070, 0.112, 0.015, 0.017),
+        (0.23, -0.076, 0.108, 0.022, 0.014),
+        (0.295, -0.080, 0.100, 0.027, 0.012),   # wrist
+        (0.36, -0.071, 0.093, 0.022, 0.009),
+        (0.43, -0.055, 0.087, 0.012, 0.007),
+        (0.48, -0.040, 0.083, 0.004, 0.006),
+        (0.545, -0.018, 0.077, -0.007, 0.005),
+        (0.585, 0.000, 0.072, -0.013, 0.004),
+        (0.625, 0.020, 0.066, -0.019, 0.003),
+        (0.655, 0.038, 0.059, -0.023, 0.002),
     ]
+    shape = [(0.0, 0.0), (0.07, 0.75), (0.28, 1.0), (0.86, 0.30), (1.0, 0.05), (0.42, -0.30)]   # chord, height
     loops = []
     for x, le, te, z, t in stations:
-        band = te - 0.022
-        pts = [(x, le, z), (x, le + 0.3 * (te - le), z + t), (x, band, z + t * 0.4), (x, te, z),
-               (x, le + 0.4 * (te - le), z - t * 0.35)]
-        loops.append([b.bm.verts.new((p[0] * side, p[1], p[2])) for p in pts])
-    n = 5
+        c = te - le
+        loops.append([b.bm.verts.new((side * x, le + f * c, z + h * t)) for f, h in shape])
+    n = len(shape)
     for i, (ra, rb) in enumerate(zip(loops, loops[1:])):
-        tip = i >= 3
+        x = (stations[i][0] + stations[i + 1][0]) / 2
+        hand = x > 0.47
         for k in range(n):
             j = (k + 1) % n
-            if k in (0, 1):
-                part = "gull_black" if tip else "gull_grey"
-                if i == 3 and k == 1:
-                    part = "gull_black"
-            elif k == 2:
-                part = "gull_white" if not tip else "gull_black"
+            upper = k <= 3
+            if upper:
+                if not hand:
+                    part = "gull_white" if k == 3 else "gull_grey"
+                else:
+                    part = "gull_white" if (0.545 < x < 0.605 and k in (1, 2)) else "gull_black"
             else:
-                part = "gull_white"
-            if tip and k == 1 and i == 3:
-                part = "gull_black"
-            b.face([ra[k], ra[j], rb[j], rb[k]], part)
-    b.face(list(reversed(loops[0])), "gull_white")
-    b.face(loops[-1], "gull_black")
-    # White "mirror" spot near the tip: a small quad on the top surface.
-    x = 0.63 * side
-    q = [(x - 0.015, 0.012, 0.008), (x + 0.015, 0.012, 0.008), (x + 0.015, 0.035, 0.008), (x - 0.015, 0.035, 0.008)]
-    vs = [b.bm.verts.new(p) for p in q]
-    f = b.face(vs, "gull_white", fixed=True)
-    if f:
-        f.normal_update()
-        if f.normal.z < 0:
-            f.normal_flip()
-    return b.to_object(f"Wing_{'R' if side > 0 else 'L'}", smooth_angle=60)
+                part = "gull_white" if not hand else ("gull_grey" if x < 0.53 else "gull_black")
+            q = [ra[k], ra[j], rb[j], rb[k]]
+            b.face(q if side > 0 else list(reversed(q)), part)
+    b.face(list(reversed(loops[0])) if side > 0 else loops[0], "gull_white")
+    tipv = b.bm.verts.new((side * 0.672, 0.050, -0.026))
+    for k in range(n):
+        j = (k + 1) % n
+        q = [loops[-1][k], loops[-1][j], tipv]
+        b.face(q if side > 0 else list(reversed(q)), "gull_black")
+    return b.to_object(f"Wing_{'R' if side > 0 else 'L'}", smooth_angle=70)
+
+
+def gull_foot(b, x, y, z, toes_down=False, yaw=0.0, pitch=0.0):
+    """A webbed foot: three toes fanned forward (-Y) from the heel at (x, y, z), webbed between, and a short hind toe."""
+    heel = Vector((x, y, z))
+    rot_m = Matrix.Rotation(math.radians(yaw), 3, "Z") @ Matrix.Rotation(math.radians(pitch), 3, "X")
+    tips = []
+    for ang, length in ((-26, 0.046), (0, 0.054), (26, 0.046)):
+        d = rot_m @ Vector((math.sin(math.radians(ang)), -math.cos(math.radians(ang)), 0))
+        tips.append(heel + d * length)
+        b.tube([heel, heel + d * length], 0.0028, "beak_yellow", sides=3, caps=False)
+    notches = [heel + ((tips[0] + tips[1]) / 2 - heel) * 0.78, heel + ((tips[1] + tips[2]) / 2 - heel) * 0.78]
+    outline = [heel, tips[0], notches[0], tips[1], notches[1], tips[2]]
+    for side in (0, 1):
+        vs = [b.bm.verts.new(p + Vector((0, 0, 0.0008 if side == 0 else -0.0008))) for p in outline]
+        for k in range(1, len(vs) - 1):
+            tri = [vs[0], vs[k], vs[k + 1]]
+            f = b.face(tri if side == 0 else list(reversed(tri)), "beak_yellow", fixed=True)
+    hind = rot_m @ Vector((0, 1, 0.3)).normalized()
+    b.tube([heel, heel + hind * 0.012], 0.0022, "beak_yellow", sides=3, caps=False)
 
 
 def seagull_flying():
     """
-    Flying gull (Istanbul yellow-legged gull, about 58 cm long, 1.4 m span): body with the head and legs tucked,
-    separate left and right wings parented to it with their origins at the shoulder joints, so Unity can flap them by
-    rotating about local Y (Blender) / Z (Unity, forward axis). Origin of the body: its centre of mass.
+    Flying gull (Istanbul yellow-legged gull, about 58 cm long, 1.4 m span): body with the head forward and the legs
+    tucked under the tail, separate left and right wings parented to it with their origins at the shoulder joints, so
+    Unity can flap them by rotating about local Y (Blender) / Z (Unity, forward axis). Origin of the body: its centre
+    of mass.
     """
     b = Builder()
     gull_body(b, standing=False)
-    # Tail fan, slightly spread.
-    tail = [[(-0.04, 0.20, 0.012), (0.0, 0.20, 0.014), (0.04, 0.20, 0.012)],
-            [(-0.06, 0.31, 0.004), (0.0, 0.325, 0.006), (0.06, 0.31, 0.004)]]
-    b.sheet(tail, lambda i, j: "gull_white")
-    # Feet tucked under the tail.
+    # Tail fan, slightly spread and rounded, from under the tail end.
+    tail_z = GULL_SECTIONS[1][5]
+    rows = [(0.200, 0.030), (0.250, 0.046), (0.296, 0.052), (0.312, 0.034)]
+    grid = [[(s * w, y, tail_z + 0.004 - 0.02 * (y - 0.2)) for s in (-1, -0.33, 0.33, 1)] for y, w in rows]
+    b.sheet(grid, lambda i, j: "gull_white")
+    # Legs tucked under the tail: short tarsi trailing back with the feet folded.
     for s in (-1, 1):
-        b.tube([(s * 0.02, 0.10, -0.035), (s * 0.022, 0.20, -0.015)], 0.006, "beak_yellow", sides=4)
-    body = b.to_object("Seagull_Flying", smooth_angle=60)
+        top = Vector((s * 0.022, 0.085, -0.040))
+        ankle = Vector((s * 0.024, 0.165, -0.026))
+        b.tube([top, ankle], 0.0045, "beak_yellow", sides=4)
+        gull_foot(b, ankle.x, ankle.y, ankle.z, yaw=180, pitch=-8)
+    body = b.to_object("Seagull_Flying", smooth_angle=75)
     for side in (1, -1):
         w = gull_wing(side)
         w.parent = body
@@ -881,48 +1070,29 @@ def seagull_flying():
 
 def seagull_standing():
     """
-    Standing gull with folded wings (grey back, black primaries crossed over the tail with white tips), yellow legs and
-    webbed feet. One mesh. Origin: on the ground between the feet.
+    Standing gull with folded wings (grey back, black primaries crossed over the tail with white tips), its head up on
+    a short neck, yellow legs and webbed feet. One mesh. Origin: on the ground between the feet.
     """
     b = Builder()
     gull_body(b, standing=True)
-    # Folded wings: a long flat lobe either side of the back from the shoulder past the tail.
     for s in (-1, 1):
-        sec = []
-        for y, hw, z, part in ((-0.10, 0.050, 0.035, "gull_grey"), (0.0, 0.070, 0.045, "gull_grey"),
-                               (0.12, 0.060, 0.035, "gull_grey"), (0.22, 0.035, 0.022, "gull_black"),
-                               (0.36, 0.010, 0.016, "gull_black")):
-            sec.append(((s * (hw - 0.014), y, z + 0.022), (s * (hw + 0.006), y, z - 0.008), (s * (hw - 0.02), y, z - 0.03),
-                        part))
-        loops = [[b.bm.verts.new(p) for p in s_[:3]] for s_ in sec]
-        for i, (ra, rb) in enumerate(zip(loops, loops[1:])):
-            part = sec[i][3]
-            for k in range(2):
-                b.face([ra[k], ra[k + 1], rb[k + 1], rb[k]], part)
-            b.face([ra[2], ra[0], rb[0], rb[2]], "gull_white" if part == "gull_grey" else "gull_black")
-        b.face(list(reversed(loops[0])), "gull_grey")
-        tipv = b.bm.verts.new((s * 0.004, 0.39, 0.02))
-        for k in range(3):
-            b.face([loops[-1][k], loops[-1][(k + 1) % 3], tipv], "gull_black")
-    # Grey back between the folded wings.
-    for f in b.bm.faces:
-        c = f.calc_center_median()
-        if f[b.part] == NAMES.index("gull_white") and -0.09 < c.y < 0.2 and c.z > 0.045 and abs(c.x) < 0.04:
-            f[b.part] = NAMES.index("gull_grey")
-    # Legs and feet.
-    leg_top = -0.035
-    for s in (-1, 1):
-        x = s * 0.028
-        b.tube([(x, 0.0, leg_top), (x, 0.005, -0.10), (x, -0.005, -0.165)], 0.0045, "beak_yellow", sides=4)
-        foot = [[(x - 0.025, -0.055, -0.168), (x, -0.06, -0.168), (x + 0.025, -0.055, -0.168)],
-                [(x - 0.004, -0.004, -0.168), (x, 0.0, -0.168), (x + 0.004, -0.004, -0.168)]]
-        b.sheet(foot, lambda i, j: "beak_yellow")
-    # Stand a little head-up.
+        gull_folded_wing(b, s)
+    # Body a little breast-up, as a gull stands.
     b.transform(set(), rot("X", -14))  # empty mark: tilt the whole mesh
+    # Legs from the belly straight down to the ground: feathered thigh, then the bare yellow tarsus.
+    belly = min(v.co.z for v in b.bm.verts if abs(v.co.y - 0.02) < 0.04)
+    ground = belly - 0.084
+    for s in (-1, 1):
+        x = s * 0.026
+        hip = Vector((x, 0.03, belly + 0.012))
+        knee = Vector((x * 1.05, 0.038, belly - 0.010))
+        foot = Vector((x * 1.15, 0.012, ground + 0.004))
+        b.tube([hip, knee], 0.011, "gull_white", sides=5, radii=[0.012, 0.007])
+        b.tube([knee, foot], 0.0045, "beak_yellow", sides=5, radii=[0.0055, 0.0042])
+        gull_foot(b, foot.x, foot.y, ground + 0.002, yaw=s * 6)
     vs = b.bm.verts
-    low = min(v.co.z for v in vs)
-    bmesh.ops.translate(b.bm, vec=(0, 0, -low), verts=vs[:])
-    return b.to_object("Seagull_Standing", smooth_angle=60)
+    bmesh.ops.translate(b.bm, vec=(0, 0, -ground), verts=vs[:])
+    return b.to_object("Seagull_Standing", smooth_angle=75)
 
 
 # ---------------------------------------------------------------- cloth
