@@ -864,10 +864,11 @@ public class FilmDirector : MonoBehaviour
     // ---- Early fall (build contract slice 3, W4) ----
 
     /// <summary>
-    /// The early fall's sideways threshold at s, metres from the plank's rest line (W4). earlyFallSide (0.45) where the
-    /// stick's sideways reach is the plank's (walkSidePlank, 0.35): 0.10 m past the side wall. Where the stick reaches
-    /// further, the slab part's corner over the gap (WalkLimits: |d| up to walkSideSlab while s &lt;= walkNarrowFrom), that
-    /// reach plus the same margin, over s up to walkNarrowFrom plus the margin. The stick never takes the head past its
+    /// The early fall's sideways threshold at s, metres from the plank's rest line (W4). earlyFallSide (0.55 since the
+    /// user feedback 2026-12-23, was 0.45) where the stick's sideways reach is the plank's (walkSidePlank, 0.45, was
+    /// 0.35): 0.10 m past the side wall. Where the stick reaches further, the slab part's corner over the gap
+    /// (WalkLimits: |d| up to walkSideSlab, 0.75, while s &lt;= walkNarrowFrom), that reach plus the same margin, 0.85,
+    /// over s up to walkNarrowFrom plus the margin, 0.25. The stick never takes the head past its
     /// reach (WalkLimits.ClampMove), so it can never bring the fall, and neither can a real lean of up to the margin from
     /// wherever it brought the head. Public for tests.
     /// </summary>

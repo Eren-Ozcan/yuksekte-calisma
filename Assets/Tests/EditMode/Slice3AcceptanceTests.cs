@@ -1386,7 +1386,7 @@ public class Slice3AcceptanceSettingsTests
         Assert.AreEqual(0.4f, s.harnessReturnDistance, 1e-4f, $"{where}: W3 within 0.4 m of the pallet top");
         Assert.AreEqual(0.3f, s.harnessSettleTime, 1e-4f, $"{where}: W3 settles over 0.3 s");
         Assert.AreEqual(2f, s.harnessGoneAfter, 1e-4f, $"{where}: W3 gone after 2 s");
-        Assert.AreEqual(0.45f, s.earlyFallSide, 1e-4f, $"{where}: W4 earlyFallSide 0.45 m");
+        Assert.AreEqual(0.55f, s.earlyFallSide, 1e-4f, $"{where}: W4 earlyFallSide 0.55 m (0.45 until the user feedback 2026-12-23)");
         Assert.AreEqual(0.6f, s.earlyFallDwell, 1e-4f, $"{where}: W4 earlyFallDwell 0.6 s");
         Assert.AreEqual(0.05f, s.earlyFallFromS, 1e-4f, $"{where}: W4 over the gap from s = 0.05");
         Assert.AreEqual(2f, s.earlyFallBlack, 1e-4f, $"{where}: W4 earlyFallBlack 2 s");

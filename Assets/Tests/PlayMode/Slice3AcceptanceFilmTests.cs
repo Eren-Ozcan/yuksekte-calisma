@@ -18,12 +18,12 @@ public class Slice3AcceptanceFilmTests
 {
     const float Dt = 1f / 72f;
     const float EyeHeight = 1.65f;
-    // W4
-    const float EarlyFallSide = 0.45f, EarlyFallDwell = 0.6f, EarlyFallBlack = 2f;
-    const float PlankWall = 0.35f;
+    // W4 (user feedback 2026-12-23: the early fall past 0.55 m, the plank's side walls at 0.45 m; were 0.45 and 0.35)
+    const float EarlyFallSide = 0.55f, EarlyFallDwell = 0.6f, EarlyFallBlack = 2f;
+    const float PlankWall = 0.45f;
     /// <summary>Film seconds from the `black` cue to `wake` on the cue table (109.3 s to 113.6 s).</summary>
     const float BlackToWake = 113.6f - 109.3f;
-    /// <summary>Over the gap and past s = 0.25, where the threshold is the plain 0.45 m (build note).</summary>
+    /// <summary>Over the gap and past s = 0.25, where the threshold is the plain 0.55 m (build note).</summary>
     const float OverTheGap = 0.6f;
 
     static readonly string[] SkippedAfterAnEarlyFall = { "slippery", "voices", "one_more", "cant_stop", "sway", "jolt", "kick", "cut" };
@@ -323,7 +323,7 @@ public class Slice3AcceptanceFilmTests
 
     /// <summary>
     /// The head steps sideways off the plank over the gap at 0.5 m/s until the view goes black; returns through the
-    /// callback the number of frames from the first frame past 0.45 m to the black (-1: never black).
+    /// callback the number of frames from the first frame past 0.55 m to the black (-1: never black).
     /// </summary>
     IEnumerator StepOffUntilBlack(System.Action<int, float> done)
     {
@@ -333,7 +333,7 @@ public class Slice3AcceptanceFilmTests
         int guard = 0;
         while (guard++ < 400)
         {
-            d = Mathf.Min(0.55f, d + 0.5f * Dt);
+            d = Mathf.Min(EarlyFallSide + 0.1f, d + 0.5f * Dt);
             PutHead(OverTheGap, d);
             if (inZone < 0 && d > EarlyFallSide) inZone = 0;
             yield return null;
@@ -352,7 +352,7 @@ public class Slice3AcceptanceFilmTests
     // ---- Test 1: the early fall ----
 
     [UnityTest]
-    public IEnumerator W4_1_HeadOffTheSideOverTheGapPast0point45mFor0point6s_BlackWithinAFrame_ThenWakeAndEnd_NoKick_NoFallMotion()
+    public IEnumerator W4_1_HeadOffTheSideOverTheGapPast0point55mFor0point6s_BlackWithinAFrame_ThenWakeAndEnd_NoKick_NoFallMotion()
     {
         StartRun();
         // The voice waits for `palm` (nobody acts) until its hint shows, at 4x.
@@ -375,10 +375,10 @@ public class Slice3AcceptanceFilmTests
         int blackAt = -1;
         float blackGame = float.NaN;
         yield return StepOffUntilBlack((n, g) => { blackAt = n; blackGame = g; });
-        Assert.Greater(blackAt, 0, "W4: past 0.45 m over the gap long enough: the view goes black");
+        Assert.Greater(blackAt, 0, "W4: past 0.55 m over the gap long enough: the view goes black");
         float dwell = blackAt * Dt;
-        Assert.GreaterOrEqual(dwell, EarlyFallDwell - Dt - 1e-4f, $"W4: black after {dwell:0.000} s past 0.45 m: not before the 0.6 s dwell");
-        Assert.LessOrEqual(dwell, EarlyFallDwell + 2f * Dt + 1e-4f, $"W4 test 1: black {dwell:0.000} s after the head passed 0.45 m: within one frame after the 0.6 s dwell");
+        Assert.GreaterOrEqual(dwell, EarlyFallDwell - Dt - 1e-4f, $"W4: black after {dwell:0.000} s past 0.55 m: not before the 0.6 s dwell");
+        Assert.LessOrEqual(dwell, EarlyFallDwell + 2f * Dt + 1e-4f, $"W4 test 1: black {dwell:0.000} s after the head passed 0.55 m: within one frame after the 0.6 s dwell");
         Assert.IsTrue(director.EarlyFell, "the run ended in an early fall");
         Assert.IsFalse(hint.Shown, "W4: the hint hides");
         Assert.AreNotEqual(ActionState.Open, Get("palm").State, "W4: the open action is closed");
@@ -431,29 +431,29 @@ public class Slice3AcceptanceFilmTests
     // ---- Test 2: under the threshold, or not long enough ----
 
     [UnityTest]
-    public IEnumerator W4_2_0point4mOffTheLineFor2s_NoFall_TheWallShows()
+    public IEnumerator W4_2_0point5mOffTheLineFor2s_NoFall_TheWallShows()
     {
         StartRun();
-        // On the plank as the film means it: past `step_on`, where the plank's side walls at 0.35 m stand (B2, B3).
+        // On the plank as the film means it: past `step_on`, where the plank's side walls at 0.45 m stand (B2, B3).
         yield return ClockTo(Cue("step_on") + 0.1f);
         yield return Frames(2f);
         yield return WalkHead(OverTheGap, 0f, 1f, "walking out along the plank");
-        yield return WalkHead(OverTheGap, 0.4f, 0.5f, "stepping to 0.4 m");
+        yield return WalkHead(OverTheGap, 0.5f, 0.5f, "stepping to 0.5 m");
         float opacity = 0f;
         yield return Frames(2f, () =>
         {
-            PutHead(OverTheGap, 0.4f);
-            AssertNoFall("W4 test 2: 0.4 m off the rest line");
+            PutHead(OverTheGap, 0.5f);
+            AssertNoFall("W4 test 2: 0.5 m off the rest line");
             opacity = Mathf.Max(opacity, walk.Opacity(WallId.PlankRight));
         });
-        Assert.Greater(opacity, 0.3f, "W4 test 2: the side wall at 0.35 m shows (the warning)");
+        Assert.Greater(opacity, 0.3f, "W4 test 2: the side wall at 0.45 m shows (the warning)");
         Assert.Greater(D, PlankWall, "test: past the wall");
     }
 
     [UnityTest]
     // Was [Category("Slice3Gap")]: fixed by the supervisor 2026-12-16 (WalkLimits.plankSidesTo: the plank side walls
     // stand along the whole gap whatever the forward limit, so they warn before the early fall also before step_on).
-    public IEnumerator W4_2_BeforeStepOn_0point4mOffTheLineOverTheGap_TheSideWallShowsAsTheWarning()
+    public IEnumerator W4_2_BeforeStepOn_0point5mOffTheLineOverTheGap_TheSideWallShowsAsTheWarning()
     {
         // Contract, W4: the early fall comes "only in VoiceWaits, only before kick" (no cue condition: W4 test 1 shows it
         // armed during the `palm` wait) and "The walls keep showing at 0.35 m as the warning before it". B2: sideways
@@ -461,38 +461,38 @@ public class Slice3AcceptanceFilmTests
         // `step_on` (s = 0.6) and held at d = 0.4 for 2 s: the plank's side wall stays at opacity 0.0, so the early fall
         // at 0.45 m comes with no side warning there (the front wall at s = 0.1, which the head has passed, is the only
         // wall). DESIGN 11.5's table puts the 0.35 m side limit in the `step_on` row, so this may be an ambiguity of
-        // the contract rather than a gap of the build.
+        // the contract rather than a gap of the build. (2026-12-23: the side walls at 0.45 m, the early fall at 0.55 m.)
         StartRun();
         yield return Frames(2f);
         yield return WalkHead(OverTheGap, 0f, 1f, "walking out along the plank before `step_on`");
-        yield return WalkHead(OverTheGap, 0.4f, 0.5f, "stepping to 0.4 m before `step_on`");
+        yield return WalkHead(OverTheGap, 0.5f, 0.5f, "stepping to 0.5 m before `step_on`");
         Assert.Less(timeline.Time, Cue("step_on"), "test: before `step_on`");
         Assert.IsTrue(director.EarlyFallArmed, "test: the early fall is armed here");
         float opacity = 0f;
         yield return Frames(2f, () =>
         {
-            PutHead(OverTheGap, 0.4f);
-            AssertNoFall("0.4 m off the rest line before `step_on`");
+            PutHead(OverTheGap, 0.5f);
+            AssertNoFall("0.5 m off the rest line before `step_on`");
             opacity = Mathf.Max(opacity, walk.Opacity(WallId.PlankRight));
         });
-        Assert.Greater(opacity, 0.3f, $"W4: the side wall at 0.35 m shows as the warning before the early fall (opacity {opacity:0.00})");
+        Assert.Greater(opacity, 0.3f, $"W4: the side wall at 0.45 m shows as the warning before the early fall (opacity {opacity:0.00})");
     }
 
     [UnityTest]
-    public IEnumerator W4_2_0point5mFor0point5sThenBack_NoFall_TwiceOver()
+    public IEnumerator W4_2_0point6mFor0point5sThenBack_NoFall_TwiceOver()
     {
         StartRun();
         yield return Frames(2f);
         yield return WalkHead(OverTheGap, 0f, 1f, "walking out along the plank");
-        yield return WalkHead(OverTheGap, 0.3f, 0.5f, "stepping to 0.3 m");
+        yield return WalkHead(OverTheGap, 0.4f, 0.5f, "stepping to 0.4 m");
         for (int round = 0; round < 2; round++)
         {
             int past = 0;
-            // Out to 0.5 m in three frames, held, back to 0.3 m in three frames: past 0.45 m for at most 0.53 s.
+            // Out to 0.6 m in three frames, held, back to 0.4 m in three frames: past 0.55 m for at most 0.53 s.
             var path = new List<float>();
-            for (int i = 1; i <= 3; i++) path.Add(Mathf.Lerp(0.3f, 0.5f, i / 3f));
-            for (int i = 0; i < Mathf.RoundToInt(0.5f / Dt) - 2; i++) path.Add(0.5f);
-            for (int i = 1; i <= 3; i++) path.Add(Mathf.Lerp(0.5f, 0.3f, i / 3f));
+            for (int i = 1; i <= 3; i++) path.Add(Mathf.Lerp(0.4f, 0.6f, i / 3f));
+            for (int i = 0; i < Mathf.RoundToInt(0.5f / Dt) - 2; i++) path.Add(0.6f);
+            for (int i = 1; i <= 3; i++) path.Add(Mathf.Lerp(0.6f, 0.4f, i / 3f));
             foreach (float d in path)
             {
                 PutHead(OverTheGap, d);
@@ -500,9 +500,9 @@ public class Slice3AcceptanceFilmTests
                 yield return null;
                 AssertNoFall($"W4 test 2: round {round + 1}, d {d:0.00}");
             }
-            Assert.LessOrEqual(past * Dt, 0.55f, "test: past 0.45 m for about 0.5 s");
-            Assert.GreaterOrEqual(past * Dt, 0.45f, "test: past 0.45 m for about 0.5 s");
-            yield return Frames(1f, () => AssertNoFall($"W4 test 2: back at 0.3 m after round {round + 1}"));
+            Assert.LessOrEqual(past * Dt, 0.55f, "test: past 0.55 m for about 0.5 s");
+            Assert.GreaterOrEqual(past * Dt, 0.45f, "test: past 0.55 m for about 0.5 s");
+            yield return Frames(1f, () => AssertNoFall($"W4 test 2: back at 0.4 m after round {round + 1}"));
         }
     }
 
@@ -526,7 +526,7 @@ public class Slice3AcceptanceFilmTests
     public IEnumerator W4_3_StickInputPushingSideways_CanNeverTriggerIt()
     {
         StartRun();
-        // Past `step_on`: the forward limit is 1.0, the plank's sides 0.35 m.
+        // Past `step_on`: the forward limit is 2.0, the plank's sides 0.45 m (were 1.0 and 0.35 until 2026-12-23).
         yield return ClockTo(Cue("step_on") + 0.1f);
         yield return Frames(1.5f);
         float most = 0f;

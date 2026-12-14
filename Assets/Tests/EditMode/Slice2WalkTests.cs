@@ -23,11 +23,11 @@ public class Slice2WalkTests
     // B1
     const float SlabSpeed = 0.6f, PlankSpeed = 0.35f, DeadZone = 0.2f, MaxEase = 0.2f;
     const float SnapAngle = 30f, SnapFlick = 0.7f, SnapRearm = 0.3f, SmoothTurnRate = 60f;
-    // B2
-    const float ForwardAtStart = 0.1f, ForwardFromStepOn = 1.0f, ForwardFromOneMore = 2.0f;
-    const float Backward = -1.5f, BackwardAfterOneMore = 0.6f, SideSlab = 0.75f, SidePlank = 0.35f;
-    // B3
-    const float WallShowDistance = 0.25f, WallOpacityAt = 0.5f, WallOpacityPast = 0.8f, WallHeight = 2.5f;
+    // B2 (user feedback 2026-12-23: forward 2.0 and 3.5, were 1.0 and 2.0; the plank's sides 0.45, were 0.35)
+    const float ForwardAtStart = 0.1f, ForwardFromStepOn = 2.0f, ForwardFromOneMore = 3.5f;
+    const float Backward = -1.5f, BackwardAfterOneMore = 0.6f, SideSlab = 0.75f, SidePlank = 0.45f, NarrowFrom = 0.15f;
+    // B3 (user feedback 2026-12-23: shown within 0.10 m, was 0.25; no wall on the slab)
+    const float WallShowDistance = 0.10f, WallOpacityAt = 0.5f, WallOpacityPast = 0.8f, WallHeight = 2.5f;
     /// <summary>"About 50 %" and "about 80 %": read as +-5 points.</summary>
     const float About = 0.05f;
     // B4, B5
@@ -388,7 +388,8 @@ public class Slice2WalkTests
         }
         bool upper = limit > (alongS ? S : D);
         float most = alongS ? S : D;
-        int frames = Mathf.RoundToInt(6f / Dt);
+        // 10 s: from the start spot to s = 2.0 is 0.6 m at 0.6 m/s and 2.0 m at 0.35 m/s, about 6.7 s.
+        int frames = Mathf.RoundToInt(10f / Dt);
         for (int i = 0; i < frames; i++)
         {
             Step(move, Vector2.zero);
@@ -468,10 +469,10 @@ public class Slice2WalkTests
     }
 
     [TestCase("front")]
-    [TestCase("back")]
-    [TestCase("slab side")]
+    [TestCase("front from step_on")]
+    [TestCase("front from one_more")]
     [TestCase("plank side")]
-    public void RealWalkingPastALimit_ShowsItsWall_HiddenBeyond0point25m_About50PercentAtIt_About80PercentPast_AndNothingElse(string which)
+    public void RealWalkingPastALimit_ShowsItsWall_HiddenBeyond0point10m_About50PercentAtIt_About80PercentPast_AndNothingElse(string which)
     {
         StartRun();
         Face(0f);
@@ -483,8 +484,15 @@ public class Slice2WalkTests
         switch (which)
         {
             case "front": id = WallId.Front; across = true; line = ForwardAtStart; at = inside => new Vector2(ForwardAtStart - inside, 0f); break;
-            case "back": id = WallId.Back; across = true; line = Backward; at = inside => new Vector2(Backward + inside, 0f); break;
-            case "slab side": id = WallId.SlabRight; across = false; line = SideSlab; at = inside => new Vector2(StartS, SideSlab - inside); break;
+            case "front from step_on":
+                ClockTo(Cue("step_on") + 0.1f);
+                id = WallId.Front; across = true; line = ForwardFromStepOn; at = inside => new Vector2(ForwardFromStepOn - inside, 0f); break;
+            case "front from one_more":
+                ClockTo(Cue("step_on") + 0.1f);
+                PutHead(1.0f, 0f);
+                Step(Vector2.zero, Vector2.zero);
+                ClockTo(Cue("one_more") + 0.1f);
+                id = WallId.Front; across = true; line = ForwardFromOneMore; at = inside => new Vector2(ForwardFromOneMore - inside, 0f); break;
             case "plank side":
                 ClockTo(Cue("step_on") + 0.1f);
                 id = WallId.PlankRight; across = false; line = SidePlank; at = inside => new Vector2(0.6f, SidePlank - inside); break;
@@ -502,10 +510,12 @@ public class Slice2WalkTests
 
         Opacity(0.30f);
         AssertHidden(id, $"{which}: 0.30 m from the wall");
+        Opacity(0.25f);
+        AssertHidden(id, $"{which}: 0.25 m from the wall (shown there until 2026-12-23)");
         Opacity(WallShowDistance + 0.01f);
-        AssertHidden(id, $"{which}: 0.26 m from the wall (B3: invisible further than 0.25 m)");
-        // How it rises between 0.25 m and the wall is not in the contract: only that it does not overshoot the 50 %.
-        Assert.That(Opacity(0.10f), Is.InRange(0f, WallOpacityAt + About), $"{which}: 0.1 m from the wall it is at most about 50 %");
+        AssertHidden(id, $"{which}: 0.11 m from the wall (B3: invisible further than 0.10 m)");
+        // How it rises between 0.10 m and the wall is not in the contract: only that it shows and does not overshoot the 50 %.
+        Assert.That(Opacity(0.05f), Is.InRange(1e-3f, WallOpacityAt + About), $"{which}: 0.05 m from the wall it shows, at most about 50 %");
         Assert.AreEqual(WallOpacityAt, Opacity(0f), About, $"{which}: about 50 % at the wall");
         var r = walk.Wall(id);
         Assert.IsNotNull(r, $"{which}: the wall exists");
@@ -534,9 +544,125 @@ public class Slice2WalkTests
         {
             PutHead(0.6f, 0f);
             Step(Vector2.zero, Vector2.zero);
-            AssertHidden(WallId.PlankLeft, "a head in the middle of the plank (0.35 m from each side)");
-            AssertHidden(WallId.PlankRight, "a head in the middle of the plank (0.35 m from each side)");
+            AssertHidden(WallId.PlankLeft, "a head in the middle of the plank (0.45 m from each side)");
+            AssertHidden(WallId.PlankRight, "a head in the middle of the plank (0.45 m from each side)");
+            // A lean or a step of up to 0.35 m from the rest line shows nothing (2026-12-23: from 0.10 m before).
+            PutHead(0.6f, SidePlank - WallShowDistance - 0.01f);
+            Step(Vector2.zero, Vector2.zero);
+            AssertHidden(WallId.PlankRight, "0.34 m off the rest line");
         }
+    }
+
+    // ---- No wall on the slab (user feedback 2026-12-23) ----
+
+    static readonly WallId[] NeverDrawn = { WallId.Back, WallId.SlabLeft, WallId.SlabRight, WallId.StepLeft, WallId.StepRight };
+
+    void AssertNoWallDrawn(string what)
+    {
+        foreach (WallId id in System.Enum.GetValues(typeof(WallId)))
+        {
+            var r = walk.Wall(id);
+            Assert.IsFalse(r != null && r.enabled && r.gameObject.activeInHierarchy, $"{what}: {id} is drawn (opacity {walk.Opacity(id):0.00})");
+            Assert.Less(walk.Opacity(id), 1e-3f, $"{what}: {id} opacity");
+        }
+    }
+
+    /// <summary>The heads at (s, d) on the slab (s &lt;= 0) and beside it, out past its side and backward limits.</summary>
+    static IEnumerable<Vector2> SlabHeads()
+    {
+        for (float s = -2.2f; s <= 1e-4f; s += 0.1f)
+            for (float d = -1.2f; d <= 1.2f + 1e-4f; d += 0.1f)
+                yield return new Vector2(s, d);
+    }
+
+    [TestCase("start")]
+    [TestCase("step_on")]
+    [TestCase("one_more done")]
+    public void NoWallRendersOnTheSlab_WhereverTheHeadWalks_AndTheStickLimitsThereStillHold(string when)
+    {
+        // User feedback 2026-12-23: "only along the middle of the plank, not in other places". The slab's side walls,
+        // the backward wall and the step walls at the narrowing are never drawn; their limits still clamp the stick.
+        StartRun();
+        Face(0f);
+        if (when != "start") ClockTo(Cue("step_on") + 0.1f);
+        if (when == "one_more done")
+        {
+            PutHead(OneMoreS - 0.1f, 0f);
+            Step(Vector2.zero, Vector2.zero);
+            ClockTo(Cue("one_more") + 0.1f);
+            PutHead(OneMoreS + 0.1f, 0f);
+            Step(Vector2.zero, Vector2.zero);
+            Step(Vector2.zero, Vector2.zero);
+            Assert.AreEqual(BackwardAfterOneMore, walk.Limits.backward, 1e-4f, "test: the backward limit is 0.6");
+        }
+        int heads = 0;
+        foreach (var at in SlabHeads())
+        {
+            PutHead(at.x, at.y);
+            Step(Vector2.zero, Vector2.zero);
+            AssertNoWallDrawn($"{when}: head on the slab at s {at.x:0.00}, d {at.y:0.00}");
+            heads++;
+        }
+        Assert.Greater(heads, 400, "test: the slab was covered");
+
+        // Over the gap but not over the plank: the slab part's corner (0.05 < s <= 0.15, out to 0.75 m and past it),
+        // and, once `one_more` is done, the plank behind the backward limit at s = 0.6.
+        foreach (var at in new[] { new Vector2(0.1f, 0.6f), new Vector2(0.12f, -0.7f), new Vector2(NarrowFrom, 0.75f), new Vector2(NarrowFrom, -0.8f),
+                                   new Vector2(0.5f, 0f), new Vector2(0.55f, 0.2f) })
+        {
+            PutHead(at.x, at.y);
+            Step(Vector2.zero, Vector2.zero);
+            foreach (var id in NeverDrawn)
+            {
+                var r = walk.Wall(id);
+                Assert.IsFalse(r != null && r.enabled, $"{when}: head at s {at.x:0.00}, d {at.y:0.00}: {id} is drawn");
+                Assert.Less(walk.Opacity(id), 1e-3f, $"{when}: head at s {at.x:0.00}, d {at.y:0.00}: {id} opacity");
+            }
+        }
+
+        // The stick limits on the slab hold as before (B2): sideways 0.75 m, backward -1.5 (0.6 once `one_more` is done).
+        if (when == "one_more done")
+        {
+            PutHead(1.0f, 0f);
+            Walk(new Vector2(0f, -1f), 4f);
+            Assert.AreEqual(BackwardAfterOneMore, S, Exact, "the stick still stops at s = 0.6, with no wall drawn there");
+            AssertHidden(WallId.Back, "at the backward limit");
+            return;
+        }
+        PutHead(StartS, 0f);
+        Walk(new Vector2(1f, 0f), 3f);
+        Assert.AreEqual(SideSlab, D, Exact, "the stick still stops at the slab's 0.75 m");
+        AssertNoWallDrawn("at the slab's side limit");
+        PutHead(StartS, 0f);
+        Walk(new Vector2(0f, -1f), 3f);
+        Assert.AreEqual(Backward, S, Exact, "the stick still stops at s = -1.5");
+        AssertNoWallDrawn("at the backward limit");
+    }
+
+    [Test]
+    public void AlreadyPastS1point2WhenOneMoreOpens_TheStepCountsAsDone_AndTheBackwardLimitIs0point6()
+    {
+        // From `step_on` the forward limit is 2.0 (2026-12-23), so a trainee can stand past `one_more`'s mark (1.2)
+        // before its line. The step counts as done when its window opens, without a new step.
+        StartRun();
+        Face(0f);
+        ClockTo(Cue("step_on") + 0.1f);
+        PutHead(0.3f, 0f);
+        Step(Vector2.zero, Vector2.zero);
+        Walk(new Vector2(0f, 1f), 8f);
+        Assert.AreEqual(ForwardFromStepOn, S, Exact, "test: the stick walked the head up to the forward wall at s = 2.0");
+        ClockTo(Cue("one_more") - 0.05f);
+        Assert.AreEqual(ActionState.Pending, Get("one_more").State, "test: the `one_more` window has not opened yet");
+        int frames = 0;
+        while (Get("one_more").State != ActionState.Done)
+        {
+            if (frames++ > 20) Assert.Fail($"`one_more` is {Get("one_more").State} {frames} frames on, the head at s {S:0.00}");
+            FilmFrame(Vector2.zero);
+        }
+        Assert.LessOrEqual(timeline.Time, Cue("one_more") + 2f * Dt + 1e-4f, "done within the first frames of its window");
+        FilmFrame(Vector2.zero);
+        Assert.AreEqual(BackwardAfterOneMore, walk.Limits.backward, 1e-4f, "B2: once `one_more` is done the backward limit is 0.6");
+        Assert.AreEqual(ForwardFromOneMore, walk.Limits.forward, 1e-4f, "B2: and the forward limit 3.5");
     }
 
     // ---- Point 3: the two steps and the backward limit ----
@@ -609,12 +735,16 @@ public class Slice2WalkTests
         Assert.IsFalse(hint.Shown, "the hint is gone");
 
         // `one_more` never waits (user decision 2026-12-22): the voice runs on, and a step inside its line still counts.
+        // The stick walks on to s = 1.0 before the line (short of its mark at 1.2; the forward wall is at 2.0 since
+        // 2026-12-23, so the walk stops short of it here).
         frames = 0;
-        while (S < ForwardFromStepOn - 0.01f)
+        while (S < 1.0f - 0.01f)
         {
-            if (frames++ > 10 * 72) Assert.Fail("the stick walk never reached the wall at s = 1.0");
+            if (frames++ > 10 * 72) Assert.Fail("the stick walk never reached s = 1.0");
             walk.Step(Dt, new Vector2(0f, 1f), Vector2.zero);
         }
+        for (int i = 0; i < Mathf.RoundToInt(0.3f / Dt); i++) walk.Step(Dt, Vector2.zero, Vector2.zero);
+        Assert.Less(S, OneMoreS - 0.1f, "test: the head stopped short of `one_more`'s mark");
         ClockTo(Cue("one_more") + 0.1f);
         Assert.IsFalse(guided.Holds("one_more"), "no hold for `one_more`");
         frames = 0;
@@ -720,9 +850,9 @@ public class Slice2WalkTests
         Assert.AreEqual(BackwardAfterOneMore, s.walkBackwardAfterOneMore, 1e-4f, "B2");
         Assert.AreEqual(SideSlab, s.walkSideSlab, 1e-4f, "B2");
         Assert.AreEqual(SidePlank, s.walkSidePlank, 1e-4f, "B2");
-        Assert.AreEqual(0.15f, s.walkNarrowFrom, 1e-4f, "B2: narrow once s > 0.15");
+        Assert.AreEqual(NarrowFrom, s.walkNarrowFrom, 1e-4f, "B2: narrow once s > 0.15");
         Assert.AreEqual(WallHeight, s.wallHeight, 1e-4f, "B3: up to 2.5 m");
-        Assert.AreEqual(WallShowDistance, s.wallShowDistance, 1e-4f, "B3: invisible beyond 0.25 m");
+        Assert.AreEqual(WallShowDistance, s.wallShowDistance, 1e-4f, "B3: invisible beyond 0.10 m (2026-12-23)");
         Assert.AreEqual(WallOpacityAt, s.wallOpacityAt, About, "B3: about 50 % at the wall");
         Assert.AreEqual(WallOpacityPast, s.wallOpacityPast, About, "B3: about 80 % past it");
         Assert.AreEqual(StepOnS, guided.StepOnS, 1e-4f, "B4: `step_on` at s >= 0.3 (serialized default)");

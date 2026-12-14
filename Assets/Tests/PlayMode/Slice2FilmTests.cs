@@ -383,13 +383,15 @@ public class Slice2FilmTests
             else if (held == null)
             {
                 move = Vector2.zero;
-                // `one_more` does not wait (user decision 2026-12-22): the trainee walks up to the wall at s = 1.0 in the
-                // last seconds before its line, and on while the line plays.
+                // `one_more` does not wait (user decision 2026-12-22): the trainee walks on for the last 1.5 s before its
+                // line (to about s = 0.85, short of its mark at 1.2; the forward wall is at 2.0 since 2026-12-23), and on
+                // while the line plays.
                 var oneMoreState = Get("one_more").State;
-                if (oneMoreState == ActionState.Open || (oneMoreState == ActionState.Pending && t >= Cue("one_more") - 3f))
+                if (oneMoreState == ActionState.Open || (oneMoreState == ActionState.Pending && t >= Cue("one_more") - 1.5f))
                     move = new Vector2(0f, 1f);
 
-                // B3 in the opening lines: a real side step 0.2 m past the slab's side wall, and back.
+                // B3 in the opening lines: a real side step 0.2 m past the slab's side limit, and back. No wall shows there
+                // (user feedback 2026-12-23: no wall on the slab).
                 if (!sideStepDone && t >= 1.5f && t < 4.5f)
                 {
                     if (float.IsNaN(sideStepLevel))
@@ -400,7 +402,7 @@ public class Slice2FilmTests
                     }
                     else
                     {
-                        sideStepOpacity = Mathf.Max(sideStepOpacity, walk.Opacity(WallId.SlabRight));
+                        foreach (WallId id in System.Enum.GetValues(typeof(WallId))) sideStepOpacity = Mathf.Max(sideStepOpacity, walk.Opacity(id));
                         if (fader.Level > sideStepLevel + 0.01f) Problem($"{t:0.00} s: the view dimmed ({fader.Level:0.00}) past the wall: B3 says no dim");
                         if (fader.ShownText == StayInPlace || fader.FilmText == StayInPlace) Problem($"{t:0.00} s: \"{StayInPlace}\" past the wall: B3 says no text");
                         if (Vector3.Distance(placement.Walk, walkBeforeSideStep) > 1e-6f) Problem($"{t:0.00} s: the real step past the wall moved the walk offset");
@@ -427,7 +429,7 @@ public class Slice2FilmTests
         AssertProblems();
         Assert.IsTrue(sideStepDone, "test: the side step was made");
         // Tolerance: "about 80 %" read as +-5 points.
-        Assert.AreEqual(0.8f, sideStepOpacity, 0.05f, "B3: 0.2 m past the slab's side wall it shows at about 80 %");
+        Assert.Less(sideStepOpacity, 1e-3f, "B3 (2026-12-23): 0.2 m past the slab's side limit no wall shows");
         Assert.AreEqual(30f, turnPeak, 0.01f, "B1: one flick turned the view 30 degrees");
         Assert.AreEqual(0f, placement.Turn, 0.01f, "and the flick the other way turned it back");
 

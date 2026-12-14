@@ -5,14 +5,15 @@
 //   narration parked there by the hold): off the plank's side over the gap for 0.6 s, black within a frame, the fall rush, all of the site's sound stopped, the body hidden, no fall motion; 2 s of
 //   black with the empty narrator slot; the clock jumps to `black` with the narration on that cue's sample; `wake`, the
 //   bedroom, `end`, Idle; `kick` never fires (test point 1).
-// - The rules at 4x with the narration off the clock: 0.4 m for 2 s (the wall shows) and 0.5 m for 0.5 s then back: no
+// - The rules at 4x with the narration off the clock: 0.5 m for 2 s (the wall shows) and 0.6 m for 0.5 s then back: no
 //   fall; past the forward and backward limits: no fall; the stick pushing sideways on the plank and at the slab's
 //   corner over the gap, diagonally from the slab, and forward along the slab's 0.75 m from a hair past the narrowing
 //   (where WalkLimits lets it slide on into the zone's geometry): no fall (test points 2-4).
 // - A held harness, an open action with its hint, and a narrator line set to a clip: the harness drops, the action is
 //   Cancelled (no Completed), the hint goes, the line plays in the black before the jump and `wake` (test point 6).
 // - FixedFilm: no early fall whatever the head does (test point 5).
-// Expected numbers are the contract's written out here (0.45 m, 0.6 s, 2 s, the cue times 109.3 and 113.6 s).
+// Expected numbers are the contract's written out here (0.55 m, 0.45 m side walls, both since the user feedback of
+// 2026-12-23; 0.6 s, 2 s, the cue times 109.3 and 113.6 s).
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
@@ -284,36 +285,36 @@ public class Slice3EarlyFallFilmTests
     }
 
     [UnityTest]
-    public IEnumerator NoEarlyFall_At04m_ShortLean_PastForwardOrBackward_OrByTheStick()
+    public IEnumerator NoEarlyFall_At05m_ShortLean_PastForwardOrBackward_OrByTheStick()
     {
         yield return Load(4f);
         timeline.Narration = null;
         director.StartRun();
         yield return ToTheHoldOf("step_on");
-        Assert.GreaterOrEqual(timeline.Time, timeline.TimeOf("step_on"), "test: the plank is unlocked (forward limit 1.0)");
+        Assert.GreaterOrEqual(timeline.Time, timeline.TimeOf("step_on"), "test: the plank is unlocked (forward limit 2.0)");
 
-        // Test point 2: 0.4 m off the line for 2 s: the wall shows, no fall.
+        // Test point 2: 0.5 m off the line (past the side wall at 0.45 m, short of 0.55 m) for 2 s: the wall shows, no fall.
         float wall = 0f;
         float t = 0f;
         while (t < 2f)
         {
-            PutHead(0.6f, 0.4f);
+            PutHead(0.6f, 0.5f);
             yield return Frames(1);
             t += Time.deltaTime;
             wall = Mathf.Max(wall, walk.Opacity(WallId.PlankRight));
         }
-        Assert.IsFalse(director.EarlyFell, "0.4 m off the line for 2 s: no fall");
+        Assert.IsFalse(director.EarlyFell, "0.5 m off the line for 2 s: no fall");
         Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
         Assert.Greater(wall, 0.5f, "the side wall shows (past it)");
-        // 0.5 m for 0.5 s, then back; both sides.
-        yield return HeadAt(0.6f, 0.5f, 0.5f);
+        // 0.6 m (past 0.55 m) for 0.5 s, then back; both sides.
+        yield return HeadAt(0.6f, 0.6f, 0.5f);
         yield return HeadAt(0.6f, 0f, 1f);
-        yield return HeadAt(0.6f, -0.5f, 0.5f);
+        yield return HeadAt(0.6f, -0.6f, 0.5f);
         yield return HeadAt(0.6f, 0f, 1f);
-        Assert.IsFalse(director.EarlyFell, "0.5 m for 0.5 s then back: no fall");
-        // Test point 4: past the forward (1.0) and backward (-1.5) limits, centred: no fall.
-        yield return HeadAt(1.6f, 0f, 2f);
-        yield return HeadAt(3.0f, 0.3f, 2f);
+        Assert.IsFalse(director.EarlyFell, "0.6 m for 0.5 s then back: no fall");
+        // Test point 4: past the forward (2.0) and backward (-1.5) limits, centred: no fall.
+        yield return HeadAt(2.6f, 0f, 2f);
+        yield return HeadAt(4.0f, 0.3f, 2f);
         yield return HeadAt(-2.0f, 0f, 2f);
         Assert.IsFalse(director.EarlyFell, "past the forward or backward limit: no fall");
         Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
@@ -328,14 +329,14 @@ public class Slice3EarlyFallFilmTests
             eye.localPosition = still;
             yield return Frames(1);
         }
-        Assert.AreEqual(0.35f, placement.HeadD, 0.01f, "test: the stick stopped at the plank's side wall");
+        Assert.AreEqual(0.45f, placement.HeadD, 0.01f, "test: the stick stopped at the plank's side wall");
         move = new Vector2(-1f, 0f);
         for (t = 0f; t < 6f; t += Time.deltaTime)
         {
             eye.localPosition = still;
             yield return Frames(1);
         }
-        Assert.AreEqual(-0.35f, placement.HeadD, 0.01f, "test: and at the other one");
+        Assert.AreEqual(-0.45f, placement.HeadD, 0.01f, "test: and at the other one");
         Assert.IsFalse(director.EarlyFell, "the stick on the plank: no fall");
         // At the slab's corner over the gap (s = 0.1, where the slab's 0.75 m limit holds): stick to the side.
         move = Vector2.zero;

@@ -1,20 +1,25 @@
 using System;
 using UnityEngine;
 
-/// <summary>The transparent walls of walk mode, one per side of the walkable area (build contract slice 2, B3).</summary>
+/// <summary>
+/// The transparent walls of walk mode, one per side of the walkable area (build contract slice 2, B3). Since the user's
+/// feedback of 2026-12-23 only the walls over the plank are drawn (Front, PlankLeft, PlankRight); the others keep their
+/// stick limits but never show (<see cref="WalkLimits.Wall"/> returns false for them). The ids stay, in this order: the
+/// scene serializes one renderer per id.
+/// </summary>
 public enum WallId
 {
-    /// <summary>Across the plank or slab at the forward limit.</summary>
+    /// <summary>Across the plank (or the slab's edge, before `step_on`) at the forward limit.</summary>
     Front,
-    /// <summary>Across at the backward limit.</summary>
+    /// <summary>Across at the backward limit. Never drawn (2026-12-23).</summary>
     Back,
-    /// <summary>Along the slab's sides (|d| = 0.75), from the backward limit to where the plank part starts.</summary>
+    /// <summary>Along the slab's sides (|d| = 0.75). Never drawn (2026-12-23).</summary>
     SlabLeft,
     SlabRight,
-    /// <summary>Along the plank's sides (|d| = 0.35), from s = 0.15 to the forward limit.</summary>
+    /// <summary>Along the plank's sides (|d| = 0.45), from s = 0.15 to the far end of the gap.</summary>
     PlankLeft,
     PlankRight,
-    /// <summary>Across at s = 0.15 between the slab's and the plank's sideways limits (the corner where the area narrows).</summary>
+    /// <summary>Across at s = 0.15 between the slab's and the plank's sideways limits. Never drawn (2026-12-23).</summary>
     StepLeft,
     StepRight,
 }
@@ -44,8 +49,9 @@ public struct WalkLimits
     public bool Inside(float s, float d) => s <= forward && s >= backward && Mathf.Abs(d) <= SideAt(s);
 
     /// <summary>
-    /// The limits for a moment of the run (B2): forward 0.1 from the start, 1.0 from the `step_on` cue, 2.0 from the
-    /// `one_more` cue; backward -1.5, and 0.6 once `one_more` is done; sideways 0.75 on the slab, 0.35 once s > 0.15.
+    /// The limits for a moment of the run (B2): forward 0.1 from the start, 2.0 from the `step_on` cue, 3.5 from the
+    /// `one_more` cue; backward -1.5, and 0.6 once `one_more` is done; sideways 0.75 on the slab, 0.45 once s > 0.15
+    /// (user feedback 2026-12-23: was 1.0, 2.0 and 0.35).
     /// </summary>
     public static WalkLimits For(PrototypeSettings settings, bool stepOnReached, bool oneMoreReached, bool oneMoreDone)
     {
@@ -88,45 +94,29 @@ public struct WalkLimits
 
     /// <summary>
     /// Where a wall stands for these limits, in the plank frame: from a to b (x = s, y = d), with the unit normal
-    /// pointing into the walkable area. False when that wall does not exist for these limits.
+    /// pointing into the walkable area. False when that wall is not drawn for these limits.
+    /// User feedback 2026-12-23 ("only along the middle of the plank, not in other places"): no wall on the slab. The
+    /// backward wall, the slab's side walls and the step walls at the narrowing are never drawn; their limits still
+    /// clamp the stick (<see cref="ClampMove"/>), and real walking past them shows nothing. Drawn: the forward wall
+    /// (across the plank, or the slab's edge at s = 0.1 before `step_on`) and the plank's side walls from s = narrowFrom
+    /// (whatever the backward limit) to the far end of the gap.
     /// </summary>
     public bool Wall(WallId id, out Vector2 a, out Vector2 b, out Vector2 inward)
     {
-        float f = forward, back = backward, n = narrowFrom, ws = sideSlab, wp = sidePlank;
+        float f = forward, n = narrowFrom, wp = sidePlank;
         a = b = inward = Vector2.zero;
         switch (id)
         {
             case WallId.Front:
                 a = new Vector2(f, -SideAt(f)); b = new Vector2(f, SideAt(f)); inward = new Vector2(-1f, 0f);
                 return true;
-            case WallId.Back:
-                a = new Vector2(back, -SideAt(back)); b = new Vector2(back, SideAt(back)); inward = new Vector2(1f, 0f);
-                return true;
-            case WallId.SlabLeft:
-            case WallId.SlabRight:
-            {
-                float end = Mathf.Min(f, n);
-                if (back >= end) return false;
-                float side = id == WallId.SlabLeft ? -ws : ws;
-                a = new Vector2(back, side); b = new Vector2(end, side); inward = new Vector2(0f, id == WallId.SlabLeft ? 1f : -1f);
-                return true;
-            }
             case WallId.PlankLeft:
             case WallId.PlankRight:
             {
-                float start = Mathf.Max(back, n);
                 float to = Mathf.Max(f, plankSidesTo);
-                if (to <= start) return false;
+                if (to <= n) return false;
                 float side = id == WallId.PlankLeft ? -wp : wp;
-                a = new Vector2(start, side); b = new Vector2(to, side); inward = new Vector2(0f, id == WallId.PlankLeft ? 1f : -1f);
-                return true;
-            }
-            case WallId.StepLeft:
-            case WallId.StepRight:
-            {
-                if (!(back < n && n < f) || wp >= ws) return false;
-                float sign = id == WallId.StepLeft ? -1f : 1f;
-                a = new Vector2(n, sign * wp); b = new Vector2(n, sign * ws); inward = new Vector2(-1f, 0f);
+                a = new Vector2(n, side); b = new Vector2(to, side); inward = new Vector2(0f, id == WallId.PlankLeft ? 1f : -1f);
                 return true;
             }
         }
@@ -151,8 +141,9 @@ public struct WalkLimits
 ///   the rate. With <c>smoothTurn</c> false, slice 2's snap turn: 30 degrees on a flick past 0.7, again only after the
 ///   stick came back under 0.3. Either way the rig turns about the head (<see cref="RigPlacement.TurnAboutHead"/>).
 /// The stick never takes the head past an active limit (<see cref="WalkLimits"/>); real walking can, and then only the
-/// wall there shows: a light, semi-transparent wall from the slab up to 2.5 m at each active limit, invisible beyond
-/// wallShowDistance (0.25 m), about 50 % at the wall and 80 % past it. No dim, no text, nothing else happens here; the early fall
+/// wall there shows, if it is one over the plank (the forward wall and the plank's sides; none on the slab since the
+/// user's feedback of 2026-12-23): a light, semi-transparent wall from the slab up to 2.5 m, invisible beyond
+/// wallShowDistance (0.10 m), about 50 % at the wall and 80 % past it. No dim, no text, nothing else happens here; the early fall
 /// (slice 3, W4: really off the plank's side over the gap) is decided by FilmDirector.
 ///
 /// Active only while the run is Running under walk mode and not paused (a hold of the voice included); from the kick
@@ -416,7 +407,7 @@ public class WalkControls : MonoBehaviour
     // ---- Walls ----
 
     /// <summary>
-    /// A wall's opacity for the head's distance to it (B3): 0 beyond showDistance (0.25 m), rising to wallOpacityAt
+    /// A wall's opacity for the head's distance to it (B3): 0 beyond showDistance (0.10 m), rising to wallOpacityAt
     /// (0.5) at the wall, and past it (negative distance) to wallOpacityPast (0.8) over wallPastRamp. Public for tests.
     /// </summary>
     public static float WallOpacity(PrototypeSettings cfg, float insideDistance)

@@ -76,7 +76,7 @@ MonoBehaviour:
   walkStepLead: 0.2
   walkStepReach: 0.35
   walkStepSettle: 0.04
-  earlyFallSide: 0.45
+  earlyFallSide: 0.55
   earlyFallDwell: 0.6
   earlyFallFromS: 0.05
   earlyFallBlack: 2

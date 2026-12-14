@@ -191,6 +191,25 @@ public class Slice3EyeProbe
         Debug.LogWarning($"[S3Probe] NOT STAGED: the film left Running ({director.Current}) before the hold for `{cue}`");
     }
 
+    /// <summary>
+    /// Runs the clock to this cue (the trainer ends every wait on the way), for a cue that does not hold the voice:
+    /// `one_more` no longer waits (user decision 2026-12-22).
+    /// </summary>
+    IEnumerator ToTheCue(string cue)
+    {
+        float at = timeline.TimeOf(cue);
+        int frames = 0;
+        while (director.Current == FilmDirector.Phase.Running && timeline.Time < at)
+        {
+            if (frames++ > 40000) Assert.Fail($"the clock never reached `{cue}`; clock at {timeline.Time:0.00} s");
+            yield return Frames(1);
+            var held = guided.HeldAction;
+            if (held != null) Debug.Log($"[S3Probe] trainer escape for `{held.cue}` at {timeline.Time:0.00} s: {director.TrainerEscape()}");
+        }
+        if (director.Current != FilmDirector.Phase.Running)
+            Debug.LogWarning($"[S3Probe] NOT STAGED: the film left Running ({director.Current}) before `{cue}`");
+    }
+
     /// <summary>Waits until the voice has held this long (the hint shows at 6 s).</summary>
     IEnumerator HeldFor(float seconds)
     {
@@ -245,8 +264,19 @@ public class Slice3EyeProbe
         yield return HeldFor(7f);
         Shoot("02_harness_hint_level");
 
-        // 5. Still before `step_on` (its window not open yet): the head walks onto the plank to s 0.6, d 0.4 for real.
+        // 9. On the slab beside the start spot, 0.05 m inside the slab's sideways limit (0.75 m), looking 60 degrees to
+        // the right: the slab's side wall showed here until 2026-12-23; now no wall is drawn on the slab.
         Time.timeScale = 1f;
+        yield return WalkTo(-0.6f, 0.7f, WalkSpeed);
+        headYaw = 60f;
+        yield return Seconds(0.5f);
+        Shoot("09_slab_side_d07_yaw60_no_wall");
+        headYaw = 0f;
+        yield return WalkTo(-0.6f, 0f, WalkSpeed);
+        yield return Seconds(0.5f);
+
+        // 5. Still before `step_on` (its window not open yet): the head walks onto the plank to s 0.6, d 0.4 for real
+        // (0.05 m inside the plank's side wall at 0.45 m since 2026-12-23: it shows faintly).
         var stepOn = guided.Find("step_on");
         yield return WalkTo(0.15f, 0.3f, WalkSpeed);
         yield return WalkTo(0.6f, 0.4f, WalkSpeed);
@@ -326,8 +356,8 @@ public class Slice3EyeProbe
         yield return WalkTo(0.6f, 0f, WalkSpeed);
         Debug.Log($"[S3Probe] step_on {guided.Find("step_on").State} at s {placement.HeadS:0.00}");
         Time.timeScale = Fast;
-        yield return ToTheHoldOf("one_more");
-        Debug.Log($"[S3Probe] one_more hold at {timeline.Time:0.00} s, forward limit {walk.Limits.forward:0.00}");
+        yield return ToTheCue("one_more");
+        Debug.Log($"[S3Probe] one_more cue at {timeline.Time:0.00} s (no hold since 2026-12-22), forward limit {walk.Limits.forward:0.00}");
 
         // 6. Mid-plank: walking at 0.5 m/s looking 60 degrees down, a frame in the middle of a step.
         Time.timeScale = 1f;
@@ -336,7 +366,8 @@ public class Slice3EyeProbe
         bool shot6 = false;
         float stepping = 0f;
         int guard6 = 0;
-        float walkEnd = 1.9f;
+        // To s = 3.3, short of the forward limit 3.5 from `one_more` (2.0 until 2026-12-23; the walk ended at 1.9).
+        float walkEnd = 3.3f;
         while (!shot6 && guard6++ < 20000)
         {
             headS = Mathf.MoveTowards(headS, walkEnd, WalkSpeed * Time.captureDeltaTime * Time.timeScale);
@@ -356,6 +387,10 @@ public class Slice3EyeProbe
             }
         }
         yield return WalkTo(walkEnd, 0f, WalkSpeed);
+        // 10. Far out on the plank (s 3.3, past the gap's middle), standing, looking 60 degrees down: the bend and the
+        // boots there.
+        yield return Seconds(0.5f);
+        Shoot("10_far_on_plank_s33_pitch60");
         headPitch = 0f;
         yield return Seconds(1.0f);
 
@@ -410,7 +445,8 @@ public class Slice3EyeProbe
         Debug.Log($"[S3Probe] back at Idle; cues ended with `{lastCue}`");
         Assert.AreEqual(FilmDirector.Phase.Idle, director.Current, "the run reached Idle");
         foreach (var name in new[] { "01_palm_hint_level", "02_harness_hint_level", "03_harness_held_05m_looked_at", "04_step_on_hint_pitch45",
-                                     "05_on_plank_before_step_on_s06_d04", "06_mid_plank_walking_pitch60", "07_kick_plus_0_3s", "08_bedroom_after_wake" })
+                                     "05_on_plank_before_step_on_s06_d04", "06_mid_plank_walking_pitch60", "07_kick_plus_0_3s", "08_bedroom_after_wake",
+                                     "09_slab_side_d07_yaw60_no_wall", "10_far_on_plank_s33_pitch60" })
             Assert.IsTrue(File.Exists(Path.Combine(folder, name + ".png")), $"{name}.png written");
     }
 

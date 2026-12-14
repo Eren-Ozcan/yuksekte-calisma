@@ -2,8 +2,9 @@
 // the stick alone can never reach it, the clock's freeze and forward jump to `black` (no cue in between fires, no delayed
 // action from before fires after it, the gates go), and the open guided actions closing without completing. The film's
 // own run (black, the line, the bedroom, Idle, the narration's sample) is in the play mode file on the built scene.
-// Expected numbers are the contract's written out here (0.45 m, 0.6 s, 0.05 m, 2 s, the 0.35 m side wall), not read back
-// from the code under test. A second class checks the wiring in the built Site scene.
+// Expected numbers are the contract's written out here (0.55 m, 0.6 s, 0.05 m, 2 s, the 0.45 m side wall; 0.45 m and
+// 0.35 m until the user feedback of 2026-12-23), not read back from the code under test. A second class checks the
+// wiring in the built Site scene.
 using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
@@ -14,8 +15,8 @@ using UnityEngine;
 public class Slice3EarlyFallTests
 {
     const float Dt = 1f / 72f;
-    const float Side = 0.45f;
-    const float SideWall = 0.35f;
+    const float Side = 0.55f;
+    const float SideWall = 0.45f;
     const float SlabSide = 0.75f;
     const float NarrowFrom = 0.15f;
     const float GapLength = 6f;
@@ -49,7 +50,7 @@ public class Slice3EarlyFallTests
     [Test]
     public void Settings_TheContractNumbers_TaggedTest_InTheCodeAndTheAsset()
     {
-        Assert.AreEqual(0.45f, settings.earlyFallSide, 1e-6f, "earlyFallSide");
+        Assert.AreEqual(Side, settings.earlyFallSide, 1e-6f, "earlyFallSide");
         Assert.AreEqual(0.6f, settings.earlyFallDwell, 1e-6f, "earlyFallDwell");
         Assert.AreEqual(0.05f, settings.earlyFallFromS, 1e-6f, "over the gap from s = 0.05");
         Assert.AreEqual(2f, settings.earlyFallBlack, 1e-6f, "earlyFallBlack");
@@ -61,7 +62,7 @@ public class Slice3EarlyFallTests
         }
         var asset = AssetDatabase.LoadAssetAtPath<PrototypeSettings>("Assets/Settings/PrototypeSettings.asset");
         Assert.IsNotNull(asset, "the settings asset");
-        Assert.AreEqual(0.45f, asset.earlyFallSide, 1e-6f);
+        Assert.AreEqual(Side, asset.earlyFallSide, 1e-6f);
         Assert.AreEqual(0.6f, asset.earlyFallDwell, 1e-6f);
         Assert.AreEqual(0.05f, asset.earlyFallFromS, 1e-6f);
         Assert.AreEqual(2f, asset.earlyFallBlack, 1e-6f);
@@ -80,17 +81,17 @@ public class Slice3EarlyFallTests
     // ---- The zone (test points 2 and 4 on the rule itself) ----
 
     [Test]
-    public void Zone_OnThePlank_PastSide045_OverTheGapOnly()
+    public void Zone_OnThePlank_PastSide055_OverTheGapOnly()
     {
-        // Over the plank part the threshold is the contract's 0.45 m.
-        foreach (float s in new[] { 0.3f, 1.0f, 2.0f, 5.9f })
+        // Over the plank part the threshold is the contract's 0.55 m (0.45 until 2026-12-23).
+        foreach (float s in new[] { 0.3f, 1.0f, 2.0f, 3.5f, 5.9f })
         {
-            Assert.AreEqual(Side, FilmDirector.EarlyFallSideAt(settings, s), 1e-5f, $"s = {s}: 0.45 m");
-            Assert.IsFalse(FilmDirector.InEarlyFallZone(settings, s, 0.40f), $"s = {s}: 0.4 m off the line is the wall, not a fall");
-            Assert.IsFalse(FilmDirector.InEarlyFallZone(settings, s, -0.40f), $"s = {s}: same to the left");
+            Assert.AreEqual(Side, FilmDirector.EarlyFallSideAt(settings, s), 1e-5f, $"s = {s}: 0.55 m");
+            Assert.IsFalse(FilmDirector.InEarlyFallZone(settings, s, 0.50f), $"s = {s}: 0.5 m off the line is past the wall, not a fall");
+            Assert.IsFalse(FilmDirector.InEarlyFallZone(settings, s, -0.50f), $"s = {s}: same to the left");
             Assert.IsFalse(FilmDirector.InEarlyFallZone(settings, s, SideWall), $"s = {s}: at the wall");
-            Assert.IsTrue(FilmDirector.InEarlyFallZone(settings, s, 0.50f), $"s = {s}: 0.5 m to the right");
-            Assert.IsTrue(FilmDirector.InEarlyFallZone(settings, s, -0.50f), $"s = {s}: 0.5 m to the left");
+            Assert.IsTrue(FilmDirector.InEarlyFallZone(settings, s, 0.60f), $"s = {s}: 0.6 m to the right");
+            Assert.IsTrue(FilmDirector.InEarlyFallZone(settings, s, -0.60f), $"s = {s}: 0.6 m to the left");
         }
         // Not over the gap: on the slab (s <= 0.05) and on the far side (s >= the gap's length), however far sideways.
         foreach (float s in new[] { -1.5f, -0.6f, 0f, 0.05f, GapLength, 7f })
@@ -113,7 +114,8 @@ public class Slice3EarlyFallTests
             Assert.IsFalse(FilmDirector.InEarlyFallZone(settings, s, SlabSide + margin - 0.01f), $"s = {s}: inside the margin");
             Assert.IsTrue(FilmDirector.InEarlyFallZone(settings, s, SlabSide + margin + 0.01f), $"s = {s}: past it");
         }
-        Assert.AreEqual(Side, FilmDirector.EarlyFallSideAt(settings, NarrowFrom + margin + 0.01f), 1e-5f, "beyond: the plank's 0.45 m");
+        Assert.AreEqual(0.10f, margin, 1e-5f, "test: the margin stays 0.10 m (0.55 - 0.45)");
+        Assert.AreEqual(Side, FilmDirector.EarlyFallSideAt(settings, NarrowFrom + margin + 0.01f), 1e-5f, "beyond: the plank's 0.55 m");
     }
 
     [Test]

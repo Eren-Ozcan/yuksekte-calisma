@@ -227,20 +227,23 @@ public class PrototypeSettings : ScriptableObject
     public float turnCurve = 1.2f;
     [Tooltip("Seconds the smooth turn rate takes from rest to full rate (and back), so the start and stop do not jerk. [test]")]
     public float turnEase = 0.1f;
-    [Tooltip("Forward limit of s from the start, from the `step_on` cue and from the `one_more` cue, metres.")]
+    [Tooltip("Forward limit of s from the start, from the `step_on` cue and from the `one_more` cue, metres (user " +
+             "feedback 2026-12-23: 2.0 and 3.5, were 1.0 and 2.0; the gap is gapWidth, 6 m).")]
     public float walkForwardStart = 0.1f;
-    public float walkForwardStepOn = 1.0f;
-    public float walkForwardOneMore = 2.0f;
+    public float walkForwardStepOn = 2.0f;
+    public float walkForwardOneMore = 3.5f;
     [Tooltip("Backward limit of s, and the backward limit once `one_more` is done (nobody falls from the slab), metres.")]
     public float walkBackward = -1.5f;
     public float walkBackwardAfterOneMore = 0.6f;
-    [Tooltip("Sideways limit |d| on the slab, and over the plank once s > walkNarrowFrom, metres.")]
+    [Tooltip("Sideways limit |d| on the slab, and over the plank once s > walkNarrowFrom, metres (plank: 0.45 since the " +
+             "user feedback 2026-12-23, was 0.35).")]
     public float walkSideSlab = 0.75f;
-    public float walkSidePlank = 0.35f;
+    public float walkSidePlank = 0.45f;
     public float walkNarrowFrom = 0.15f;
-    [Tooltip("Transparent walls at the active limits: height above the slab, metres; distance at which a wall starts to show.")]
+    [Tooltip("Transparent walls at the active limits over the plank (none on the slab since 2026-12-23): height above the " +
+             "slab, metres; distance at which a wall starts to show (0.10 since the user feedback 2026-12-23, was 0.25).")]
     public float wallHeight = 2.5f;
-    public float wallShowDistance = 0.25f;
+    public float wallShowDistance = 0.10f;
     [Tooltip("Wall opacity with the head at the wall, and past it (reached over wallPastRamp metres past the wall).")]
     [Range(0f, 1f)] public float wallOpacityAt = 0.5f;
     [Range(0f, 1f)] public float wallOpacityPast = 0.8f;
@@ -248,11 +251,11 @@ public class PrototypeSettings : ScriptableObject
 
     [Header("Early fall (build contract slice 3, W4; VISION \"Early fall\")")]
     [Tooltip("Walk mode (VoiceWaits), before `kick`: the head further than this from the plank's rest line (|d|), over the " +
-             "gap, for earlyFallDwell makes the trainee fall at once, metres (contract: 0.45, 0.10 m past the plank's side " +
+             "gap, for earlyFallDwell makes the trainee fall at once, metres (contract: 0.55 since 2026-12-23, was 0.45; 0.10 m past the plank's side " +
              "wall at walkSidePlank). Where the stick alone reaches further sideways (the slab part's corner over the gap, " +
              "s up to walkNarrowFrom plus the same 0.10 m), the threshold is that reach plus the same margin, so the stick can " +
              "never bring it (FilmDirector.EarlyFallSideAt). [test]")]
-    public float earlyFallSide = 0.45f;
+    public float earlyFallSide = 0.55f;
     [Tooltip("Early fall: the head must stay past earlyFallSide this long without a break, seconds (contract: 0.6). A lean " +
              "out to look down that comes back sooner is not a fall. [test]")]
     public float earlyFallDwell = 0.6f;
