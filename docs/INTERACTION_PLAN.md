@@ -122,7 +122,10 @@ public void Tick(float dt);       // one frame of the clock; Update calls Tick(T
 ```
 - The clock never passes a gate whose `isOpen()` is false: it stops exactly at the gate's time (everything due up to
   that time has fired), `Holding` turns true and the narration pauses. `AdvanceTo` obeys gates too.
-- While holding, `Time` does not move; `HeldFor` and `TotalHeld` grow by `dt`. When `isOpen()` turns true the clock
+- While holding, `Time` does not move; `HeldFor` and `TotalHeld` grow by `dt` once the voice has reached the hold
+  point (2026-12-23: a voice that lags plays on to the hold point first, so the hint never comes before its line; a
+  narration that has not played for `NarrationStallGrace`, 2 s, is no longer waited for and logs one warning). While
+  the narration should play and does not, the clock waits for it up to the same grace. When `isOpen()` turns true the clock
   goes on from the gate's time and the narration resumes. A gate that is open when the clock reaches it costs nothing.
 - A hold is not a pause: `Paused` (headset off, focus, tracking) stops the hold's timer as well, and resuming from a
   pause does not restart the narration while a gate is still closed.
@@ -308,18 +311,29 @@ axis; setting `smoothTurn` (false) turns at 60 degrees/s instead. Both are new o
 12.3): `walk` (horizontal) and `turn` (yaw about the head); reset at Idle while black.
 
 **B2 Limits.** DESIGN 11.5's unlocked range, measured on the head (s, d) in the plank frame including the new
-offsets: forward s <= 0.1 from the start, <= 1.0 from `step_on`, <= 2.0 from `one_more`; sideways |d| <= 0.75 on the
-slab, <= 0.35 once s > 0.15; backward s >= -1.5, and s >= 0.6 once `one_more` is done and the head has reached s = 0.6 (nobody falls from the slab; after a trainer escape on the slab no wall stands in front of the trainee).
-The stick cannot move the head past a limit (clamped). Real walking can: then the wall shows (B3) and nothing else
-happens, the fall still comes at `kick`, except the early fall (slice 3, W4; user decision 2026-12-16): the head really
-off the plank's side over the gap, past 0.45 m from the rest line for 0.6 s before `kick`, falls at once. Forward and
+offsets: forward s <= 0.1 from the start, <= 2.0 from `step_on`, <= 3.5 from `one_more`; sideways |d| <= 0.75 on the
+slab, <= 0.45 once s > 0.15; backward s >= -1.5, and s >= 0.6 once `one_more` is done and the head has reached s = 0.6 (nobody falls from the slab; after a trainer escape on the slab no wall stands in front of the trainee).
+The stick cannot move the head past a limit (clamped). Real walking can: then the wall shows (B3; since 2026-12-23
+only the walls over the plank, none on the slab) and nothing else happens, the fall still comes at `kick`, except the early fall (slice 3, W4; user decision 2026-12-16): the head really
+off the plank's side over the gap, past 0.55 m from the rest line for 0.6 s before `kick`, falls at once. Forward and
 backward limits never cause a fall.
+User feedback 2026-12-23 (Quest 2: "you should be able to go further along the plank", "the transparent walls are too
+close"): forward 2.0 from `step_on` and 3.5 from `one_more` (were 1.0 and 2.0; the gap is 6 m, so 2.5 m stay clear of
+the far side), the plank's sideways limit 0.45 (was 0.35), the early fall past 0.55 (was 0.45, still 0.10 m past the
+side wall). From `step_on` a trainee can now stand past `one_more`'s mark (s = 1.2) before its line: the step counts as
+done in the first frame of its window (B4), and the backward limit 0.6 follows.
 
-**B3 Transparent walls.** At each active limit a vertical, light, semi-transparent wall (a faint grid or hazard
-stripes) from the walking surface up to 2.5 m: across the plank and slab at the forward and backward limits, along
-the plank's sides at the sideways limits. Invisible when the head is more than 0.25 m from it (0.4 m in the first draft: a centred head on the plank is 0.35 m from both side walls, so both showed faintly the whole crossing), rising to about 50 %
-opacity at the wall and about 80 % past it. No dim, no text. In `VoiceWaits` this replaces the "Yerinde kal" dim;
-`FixedFilm` keeps it. Since slice 3 (W4) the side walls at 0.35 m are also the warning before the early fall at 0.45 m.
+**B3 Transparent walls.** A vertical, light, semi-transparent wall (a faint grid or hazard stripes) from the walking
+surface up to 2.5 m, only over the plank: across it at the forward limit (before `step_on` that is s = 0.1, across the
+slab's edge), and along the plank's sides at its sideways limit from s = 0.15 to the far end of the gap. No wall on
+the slab (user feedback 2026-12-23: "only along the middle of the plank, not in other places"): the slab's side walls,
+the backward wall (at -1.5, and at 0.6 after `one_more`) and the step walls where the area narrows at s = 0.15 are
+never drawn; their limits still stop the stick, and real walking past them shows nothing. Invisible when the head is
+more than 0.10 m from a wall (0.4 m in the first draft, 0.25 m until 2026-12-23: the user found the walls too close;
+with the side walls at 0.45 m they now show from 0.35 m off the rest line), rising to about 50 % opacity at the wall
+and about 80 % past it. No dim, no text. In `VoiceWaits` this replaces the "Yerinde kal" dim; `FixedFilm` keeps it.
+Since slice 3 (W4) the side walls (0.45 m since 2026-12-23, were 0.35 m) are also the warning before the early fall
+(0.55 m, was 0.45 m).
 
 **B4 Steps.** `step_on` is done when s >= 0.3; `one_more` when s >= 1.2 (walked or by stick). `step_on` waits forever
 with its hint; `one_more` does not wait (2026-12-22): a trainee who does not step stays where they are and falls from
@@ -330,15 +344,16 @@ glide and no ForcedAdvance in `VoiceWaits`.
 
 **B5 Start placement.** When the run starts, while the view is black, the rig is placed so the head's current floor
 position is the start spot (s = -0.6, d = 0) and the head's yaw looks along the plank (DESIGN 12.2 allows a
-re-placement while black). The trainee needs no marked spot. Real room needed at most: about 2.6 m ahead and 0.75 m to
-each side; with the stick none.
+re-placement while black). The trainee needs no marked spot. Real room needed at most: about 4.1 m ahead (2.6 m
+until 2026-12-23) and 0.75 m to each side; with the stick none.
 
 **B6 Fall.** At `kick` from wherever the head is; slip and the rest unchanged.
 
 **What the tests must show (part B)**
 1. The stick moves the head along its forward at the speeds above and stops at each limit; the right stick turns 30
    degrees per flick and not again until re-armed.
-2. Real head movement past a limit shows the wall at the opacities above and changes nothing else.
+2. Real head movement past a limit shows the wall at the opacities above and changes nothing else. (Since 2026-12-23
+   only the forward wall and the plank's side walls are drawn; past the slab's limits nothing shows.)
 3. `step_on` completes at s = 0.3 and not before; `one_more` at s = 1.2; after `one_more` the backward limit is 0.6.
 4. No rig movement other than walk, turn, drop and slip in a full `VoiceWaits` run; no glide.
 5. The start placement puts the head at s = -0.6, d = 0 whatever its room position and yaw.
@@ -502,8 +517,9 @@ back is drawn over the scene too (font shader, no depth test, queue 3050; text a
 
 - Only in `VoiceWaits`, only before `kick`, only in the running film (not Idle, not paused, not the bedroom).
 - Trigger: the head (real tracking; the stick cannot cause it, it is clamped as today) is over the gap (0.05 < s <
-  gap length) and further than `earlyFallSide` (0.45 m `[test]`) from the plank's rest line for `earlyFallDwell`
-  (0.6 s `[test]`). The walls keep showing at 0.35 m as the warning before it. Leaning out to look down from a centred
+  gap length) and further than `earlyFallSide` (0.55 m `[test]`; 0.45 m until the user feedback of 2026-12-23) from
+  the plank's rest line for `earlyFallDwell` (0.6 s `[test]`). The side walls at 0.45 m (0.35 m until 2026-12-23) keep
+  showing from 0.35 m off the rest line as the warning before it. Leaning out to look down from a centred
   stance stays under the threshold; forward and backward limits never cause a fall (the wall only).
 - What plays: the fall rush sound and instant black (as variant B), all site sound stopped, then black for
   `earlyFallBlack` (2 s), then the optional clip `earlyFallLine` (null for now: skipped, no wait) played in the black,
@@ -516,6 +532,9 @@ back is drawn over the scene too (font shader, no depth test, queue 3050; text a
 Build note (2026-12-16): where the slab's 0.75 m sideways limit still holds over the gap (0.05 < s <= 0.15) the stick
 alone reaches 0.75 m, so there the threshold is that reach plus the same 0.10 m margin, 0.85 m, for s up to 0.25 (a lean
 of 0.10 m from the stick's corner is not a fall either); from s = 0.25 on it is 0.45 m (`FilmDirector.EarlyFallSideAt`).
+Update 2026-12-23 (user feedback): the same rule with the plank's side at 0.45 m and `earlyFallSide` 0.55 m: the margin
+stays 0.10 m, so the corner threshold stays 0.85 m for s up to 0.25, and from s = 0.25 on it is 0.55 m. The stick
+alone still never reaches it (0.45 m on the plank, 0.75 m at the corner).
 A head that enters the zone in a frame the stick moved it counts nothing until it leaves the zone again: from a hair
 past s = 0.15 beside the plank, `WalkLimits.ClampMove` lets the stick slide on along d = 0.75 into the zone.
 Closed actions get the state `Cancelled` (neither `Done` nor `Assisted`; no `Completed`). The clock freezes in the black
@@ -524,9 +543,10 @@ track at 109.3 s still holds the tail of the last line (spoken to 109.64 s): aft
 that span ends.
 
 **Tests (W4)**
-1. Head moved off the side over the gap past 0.45 m for 0.6 s: black within one frame after the dwell, then the
+1. Head moved off the side over the gap past 0.55 m (0.45 m until 2026-12-23) for 0.6 s: black within one frame after the dwell, then the
    bedroom (`wake`) and `end`, no `kick` cue fired, no fall motion.
-2. 0.4 m off the line for 2 s: no fall (wall shows). 0.5 m for 0.5 s then back: no fall.
+2. 0.5 m off the line for 2 s: no fall (wall shows). 0.6 m for 0.5 s then back: no fall. (0.4 m and 0.5 m until the
+   user feedback of 2026-12-23.)
 3. Stick input pushing sideways can never trigger it.
 4. Past the forward or backward limit: no fall.
 5. FixedFilm: no early fall whatever the head does.
