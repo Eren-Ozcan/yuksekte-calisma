@@ -1394,3 +1394,103 @@ State when paused:
   after the last edit) both vehicle shader tests passed.
 - **Not verified:** no player build or content build with the fix yet; the look on the headset. The platform must
   rebuild its content from this commit and check that the content logs no longer carry the warning.
+
+## 2026-12-23: the voice leads (headset report: the hint before its line)
+- **Report** (Quest 2, VR platform player, scenario cddef6d): "the arrow 'Sol bileğindeki saate bak' came first, then
+  the voice said 'Saatine bakıyorsun'", in some places.
+- **Not reproduced in the editor.** Probe `VoiceLeadsSiteProbe` (Explicit, about 2 min: real Site, VoiceWaits, real
+  narration at 1x, nobody acts, each action done 1 s after its hint) on the code before and after the fix: all eight
+  holds (palm 13.75, factory 18.62, watch 24.55, alone 30.40, harness 41.10, must_cross 45.35, plank 50.65, step_on
+  56.27 s) begin with the voice at the hold point, every hint 5.98-6.03 s after the voice got there, the clock never
+  ahead of the voice (worst 0.000 s). Table, leads, hint delay and scene are right; no listener shows anything at a cue.
+- **Mechanism that gives the report (device, not verified):** `CueTimeline.Tick` ran on game time whenever the
+  narration was not playing (`isPlaying` false), and `BeginHold` parked the voice only if it was playing. The voice is
+  a Streaming Vorbis clip (no preload) read from the encrypted bundle through the platform's decrypting stream; if
+  after a pause or a hold's pause/seek/unpause it did not play for a while, the clock ran on to the next hold, the
+  hold's 6 s counted and the hint showed, and the voice then went on from where it had stopped: the line after the
+  hint. Device autopilot logs (platform `_work/logs/robustness/device/autopilot-1220.txt`) show the clock at real rate
+  between holds (within 0.04 s of the film distances) but cannot tell the audio from game time.
+- **Fix (`CueTimeline`, `HintDisplay` log only):** while the narration should be playing and is not, the clock waits
+  for it (and nudges it with UnPause) instead of running on game time; only after `NarrationStallGrace` (2 s real time)
+  does it go on without it, with one warning. A hold no longer seeks: the voice pauses where it reached the gate (4-21
+  ms past it in the probe, in the silence) and `HeldFor` counts only once the voice is there, so the hint does not show
+  before its line has been heard as long as the narration plays again within the grace (it is nudged every tick; the
+  old code unpaused it only once, at the end of a hold). A voice dead past the grace counts as there, so the hint
+  cannot be lost: then the old symptom comes back about 2 s later, with a warning and the log lines below. Also
+  inferred, not verified: one UnPause after a hold's pause and seek that did not take would match "I have to do it
+  first", since the old code called it again only when the trainee acted. The removed seek means the voice resumes a
+  frame (plus an audio block on the Quest) past the hold point; `factory` (18.62 s, "Saatine" at about 18.70 s) is the
+  tight one: one `ParkNarration(Time)` in the parked branch restores the seek if the lead prefers. New
+  additive reads: `NarrationTime`, `VoiceAtHold`, `NarrationStallGrace`. Logs for the next headset run:
+  `[CueTimeline] hold begins/ends at clock ... voice at ...` and `[HintDisplay] ... shows at clock ... voice at ...`.
+- **Platform:** names and meanings kept; `HeldFor` now counts from the voice reaching the hold point (the same in a
+  normal run), and the clock can stand still up to 2 s if the narration does not play (its `FullRunTests` logs a stall
+  after 10 s). Rebuild the player from the commit that carries this.
+- **Tests:** `VoiceLeadsTests` (permanent, PlayMode, generated clip, about 15 s): a 1.5 s stall keeps the clock with the
+  voice (failed on the old code: clock 1.103 s vs voice 1.003 s); a stall past a 0.3 s grace lets the clock reach the
+  hold but the hint waits for the voice. EditMode 425/425, PlayMode 67 of 72 (5 explicit skipped), probe passed.
+
+## 2026-12-23 evening: model pass in the game (gulls, helmet, street trees)
+- **What changed:** the user approved the overnight Blender previews (`Logs/blender/model_pass/renders/`,
+  `contact_sheet.png`) for the gulls, the helmet and the trees. The staged FBX from `Logs/blender/model_pass/staging/`
+  were copied over `Assets/Models/Props/Seagull_Standing.fbx`, `Seagull_Flying.fbx`, `WorkHelmet_OnSide.fbx` and
+  `Assets/Models/Trees/StreetTree_A.fbx`, `StreetTree_B.fbx`, `Poplar.fbx`; every `.meta` kept byte for byte (GUIDs and
+  import settings). `ScenePropsPalette.png` and `TreesAtlas.png` were byte-identical to the live ones and were not
+  copied. `RubberBucket.fbx` was not part of the approval and is unchanged. The old FBX are in
+  `Logs/models-integration/before/`.
+- **Checked before copying** (Blender import of live and staged): the same object names, hierarchy, axes and palette
+  or atlas UV cells; the flying gull still has `Wing_L`/`Wing_R` under `Seagull_Flying` at the same shoulder pivots
+  (`Seagull.cs` finds them by name); neither gull has clips (the wings are posed by code); single-mesh trees and helmet
+  (`TreeKit.Mesh` and `ScenePropKit.Mesh` take the first mesh); no vertex colours, as before.
+- **Triangles (before to after):** Seagull_Standing 312 to 788; Seagull_Flying 328 to 852 (body 232 to 568, each wing
+  48 to 142); WorkHelmet_OnSide 388 to 588; StreetTree_A 428 to 317; StreetTree_B 428 to 318 (trunk 260 to 150 tris);
+  Poplar 186 to 186 (smooth trunk normals only). In the scene: `Trees_TreesAtlas` 11,628 to 9,970, site triangles
+  247,251 to 246,793 (budget 250,000).
+- **Scene:** `Pipeline.Scene` (BuildSite, Bake, snapshots) run twice, `Logs/models-pipeline.log` and
+  `models-pipeline2.log`: no `error CS`, the bake succeeded, the six FBX reimported under their old GUIDs.
+  `SceneSnapshots` has three new views: `22_helmet_close`, `22_street_trees_from_start` and
+  `22_street_trees_street_level`.
+- **Verified:** EditMode 425/425 passed, 0 failed, 0 skipped (`Logs/models-edit.xml`). Camera shots checked by eye in
+  `Logs/models-integration/`: the gull on the slab edge (`18_seagull_close`, `18_seagull_from_start`), the gull in
+  flight with its wings on the shoulders (`18_seagull_midflight_close`), the helmet on its side with the brim on the
+  slab (`22_helmet_close`, `20_site_props_left`), and the street trees on the curb with their trunks on the sidewalk
+  (`22_street_trees_from_start`, `22_street_trees_street_level`). No magenta and no missing textures.
+- **Not verified:** the headset (look, frame rate). PlayMode tests were not run. The helmet has no contact shadow (the
+  project has no shadows), so "on the slab" comes from the model's bounds (lowest point at 0) and the close view.
+  The smoother trunk shading does not show at these distances (the street-level trunk still reads faceted), and only
+  one street tree is seen up close, so StreetTree_A and _B are not both checked near. Site triangles have about 3.2k
+  headroom under the 250,000 assert.
+
+## 2026-12-23 evening: the partner in the bedroom (user decision: she is seen and stays seated)
+- **What changed:** the approved v4 partner from `Tools/Blender/partner_mpfb.py` (`Logs/blender/wife/v4/staging/`) is in
+  the game. New assets: `Assets/Models/Partner/Partner_SittingOnBed.fbx` (8,600 triangles), `PartnerAtlas.png` (2048,
+  alpha = smoothness), `Partner.json` (her mouth for the voice), `Assets/Models/Bedroom/Bed_Double_Partner.fbx` (4,576
+  triangles; Bed_Double is 4,050) and the material `Assets/Materials/Site/PartnerAtlas.mat`. `PartnerKit`
+  (`VehicleKit.cs`) imports her like the people (atlas: mipmaps, trilinear, Android 2048 ASTC 6x6; no lightmap UVs).
+  `BuildBedroom` puts `Bed_Double_Partner` where `Bed_Double` was (same transform, BedroomPalette, still named `Bed`),
+  `Bed/Partner` at local 0, rotation 0 (static, contributes to the bake, lit by the light probes; five extra probes
+  around her), `Bed/PartnerMouth` from `Partner.json`, and `Slippers` (the kit's Slippers_Pair) on the floor by her side,
+  level with her hips, hidden from the trainee's eye by the mattress edge. The bed has no collider; nothing else looks
+  the bed's mesh up.
+- **Audio and light:** the slippers cue is gone (`SoundCues.Sound.SlippersAway`, `FilmAudio.slippers`, `doorAjar` and
+  `door` removed; `sfx_slippers_walk_away.wav` and `sfx_door_left_ajar.wav` kept in `Assets/Audio/Sfx/`). The hallway
+  light is at full from the bedroom's first frame (`BedroomEffects.hallwayStart = 1`, no fade). In the bedroom the
+  woman's voice (`Placement.LeftOfBed`) plays from `PartnerMouth`, 0.69 m from the trainee's eye; the first faint line in
+  the black still follows the head. `PrototypeSettings.slippersDelay` and `hallwayLightFadeTime` are now unused.
+- **Choices:** light probes over the lightmap (both baked and rendered from the eye; `Logs/wife-integration/lightmap/`
+  is the lightmap run, before the slippers moved 4 cm out): the lightmap broke her knit into flat blotches, the probes match the room's warm light without
+  them. Atlas 2048 over 1024 on the Quest, a judgment call: the 1024 frames (`*_atlas1024.png`) look nearly the same
+  here (about 30k pixels on her change, by up to 16/255, at 14 px per degree), the Quest 2 shows more pixels per degree,
+  and 2048 costs about 2 MB more texture memory. Decide on the headset.
+- **Scene:** `Pipeline.Scene -shots none -partnerShots` (`Logs/wife-pipeline.log`): no `error CS`, the bake
+  succeeded. Bedroom triangles 14,703 to 24,986 (budget 40,000); site 246,793, unchanged. `SceneSnapshots.RunPartner`
+  writes the eye views to `Logs/wife-integration/` (`wife_01_eyes_opening` to `wife_07_face_close`).
+- **Tests:** new EditMode `Bedroom_ThePartnerSitsUpInHerHalf_HerSlippersByTheBed_HerVoiceFromHerMouth` and
+  `Wake_NoSlippersWalkAway_ThePartnerStaysSeated`; the hallway, slippers and "never seen" checks changed to the new
+  decision (the scene's `hallwayStart` is 1). `FilmDirectorTests` now places a `PartnerMouth` and checks the woman's line
+  1 m left of the head in the black and at her mouth in the bedroom. EditMode 427/427 passed (`Logs/wife-edit.xml`);
+  PlayMode 72 total, 67 passed, 0 failed, 5 skipped (the probes), `Logs/wife-play.xml`.
+- **Not verified:** the headset (look, frame rate, the voice from her mouth). The `PartnerMouth` anchor from
+  `Partner.json` sits a few cm above her drawn mouth (about nose height in `wife_07_face_close`); harmless for the voice. Seen from behind her (not a trainee view)
+  the bed's duvet shows light patches in the lightmap at the foot hem; the v4 notes still stand (a small rim kink near
+  the trainee's pillow, a dark square on her back from behind, square shoulders, hands overlapping in depth from the eye).
