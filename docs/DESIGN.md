@@ -110,7 +110,7 @@ The fall comes from the film, at the same moment for every trainee. Nothing the 
 ### 6.4 Bedroom
 - Fade in from black, warm dim morning light, dry indoor sound. Rain is heard and seen only on the window glass, behind closed curtains with a gap (section 14, `wake`; this replaces the earlier "no rain").
 - Viewpoint: sitting up in bed, blanket over the legs below, for a standing and a seated trainee alike. Placement rule in section 12.7. No rotation of the view at any point. `[test]`
-- The partner is heard, not shown (a shape under the blanket at most). No alarm sound is in the mix; none is added unless the user asks.
+- The partner is seen (user decision 2026-12-23; until then she was heard, not shown): she sits up on her half of the bed, on the trainee's left, her legs under the same duvet, turned towards the trainee and looking a little down at them. She stays seated for the whole bedroom; her slippers are on the floor by her side of the bed. Model: `Tools/Blender/partner_mpfb.py`, in the game as `Bed/Partner` on the kit's `Bed_Double_Partner`. No alarm sound is in the mix; none is added unless the user asks.
 
 ### 6.5 The two modes
 **Changed 2026-12-13 (user decision after the second headset run): walk only.** The trainee walks, for real or with
@@ -212,12 +212,16 @@ Unlocked range:
 | From cue | Forward limit | Sideways limit |
 |---|---|---|
 | start | s <= 0.1 (the slab) | \|d\| <= 0.75 m |
-| `step_on` | s <= 1.0 | \|d\| <= 0.35 m once s > 0.15 |
-| `one_more` | s <= 2.0 | same |
+| `step_on` | s <= 2.0 | \|d\| <= 0.45 m once s > 0.15 |
+| `one_more` | s <= 3.5 | same |
 
-Backward limit throughout: s >= -1.5 m.
+Backward limit throughout: s >= -1.5 m (0.6 once `one_more` is done, slice 2 B2).
 
-- **Beyond** = the head is 0.10 m past a forward or backward limit for 0.3 s, or past a sideways limit for 0.5 s (people lean out to look down, so sideways is slower to react). The view then dims to near black over 0.5 s and an arrow points back to where the trainee should stand. It clears over 0.5 s once they are back inside. (Since 2026-12-13 the walls of slice 2 B3 replace the dim.) Beyond a limit nothing else happens and the timeline continues, with one exception since 2026-12-16: the head really off the plank's side over the gap, past 0.45 m for 0.6 s before `kick`, is the early fall (11.6). Forward and backward limits never cause a fall.
+User feedback 2026-12-23 (Quest 2): forward 2.0 and 3.5 (were 1.0 and 2.0), the plank's sides 0.45 m (were 0.35 m);
+walls only over the plank (the forward wall and the plank's sides, none on the slab), shown within 0.10 m of the head
+(was 0.25 m). Details in INTERACTION_PLAN slice 2 B2, B3.
+
+- **Beyond** = the head is 0.10 m past a forward or backward limit for 0.3 s, or past a sideways limit for 0.5 s (people lean out to look down, so sideways is slower to react). The view then dims to near black over 0.5 s and an arrow points back to where the trainee should stand. It clears over 0.5 s once they are back inside. (Since 2026-12-13 the walls of slice 2 B3 replace the dim.) Beyond a limit nothing else happens and the timeline continues, with one exception since 2026-12-16: the head really off the plank's side over the gap, past 0.55 m (0.45 m until 2026-12-23) for 0.6 s before `kick`, is the early fall (11.6). Forward and backward limits never cause a fall.
 - **A trainee who does not walk is carried**, as in film mode but later, to give them the chance to step first: at `step_on` + 8 s, if s < 0.3, ForcedAdvance to s = 0.5. At `one_more` + 2 s, if s < 1.0, ForcedAdvance to s = 1.3, to arrive before `sway`. Guarantee: at `sway`, if s < 1.0, ForcedAdvance to s = 1.3, to arrive before `jolt`; an advance already running takes this target and deadline instead of a second motion starting. No advance starts after `jolt`.
 - Walking back to the slab is allowed; the next advance or the guarantee brings the trainee out again.
 - Time check, worst case (trainee on the start spot, s = -0.6): `step_on` advance 1.1 m from 58.8 s, no deadline pressure. `one_more` advance 1.9 m from 99.6 s, 4.3 s until `sway`: 0.44 m/s. `sway` guarantee 1.9 m in 2.7 s: 0.7 m/s. All inside the speed limit of 12.4. If cue times change, redo this check.
@@ -227,7 +231,7 @@ The scripted fall: the timeline. `jolt` → `kick` → `cut` → `black` → `wa
 
 **Early fall (user decision 2026-12-16, VISION "Early fall"; built 2026-12-16 as INTERACTION_PLAN slice 3, W4).** The one thing the trainee can do to bring the fall:
 - When: only in `VoiceWaits` (walk mode), only before `kick`, only while the film runs (not Idle, not paused, not falling, not the bedroom). `FixedFilm` has no early fall.
-- Trigger: the head over the gap (0.05 < s < the gap's length, 6 m) further than 0.45 m from the plank's rest line, without a break, for 0.6 s `[test]`. The side walls at 0.35 m are the warning before it. Leaning out to look down from a centred stance stays under it; forward and backward limits never count. The stick cannot cause it: it never takes the head past its own sideways reach (0.35 m on the plank), and where it reaches further, the slab's corner over the gap (s up to 0.15, 0.75 m), the threshold is that reach plus the same 0.10 m, 0.85 m, for s up to 0.25 `[test]`. A head that enters the zone while the stick is moving it counts nothing until it has left the zone again (the stick can slide along the slab's 0.75 m once the head is a hair past s = 0.15).
+- Trigger: the head over the gap (0.05 < s < the gap's length, 6 m) further than 0.55 m from the plank's rest line, without a break, for 0.6 s `[test]` (0.45 m until the user feedback of 2026-12-23). The side walls at 0.45 m (0.35 m until 2026-12-23), shown from 0.35 m off the rest line, are the warning before it. Leaning out to look down from a centred stance stays under it; forward and backward limits never count. The stick cannot cause it: it never takes the head past its own sideways reach (0.45 m on the plank), and where it reaches further, the slab's corner over the gap (s up to 0.15, 0.75 m), the threshold is that reach plus the same 0.10 m, 0.85 m, for s up to 0.25 `[test]`. A head that enters the zone while the stick is moving it counts nothing until it has left the zone again (the stick can slide along the slab's 0.75 m once the head is a hair past s = 0.15).
 - What plays: instant black with the fall rush (as variant B), all of the site's sound stopped, the inner voices not heard, the legs, torso and arms hidden, a harness in the hand dropped, the hint gone; the open guided actions close without completing (state `Cancelled`, neither done nor assisted). The clock stands still in the black: nothing scheduled from the site fires later (truck, gull, gusts, grit, creaks).
 - Then: 2 s of black `[test]`, then the narrator's line ("Daha ben söylemeden düştün" or similar; an empty slot until the same narrator records it, no TTS; empty: no line, no wait), then the timeline jumps to `black` (every cue in between skipped, `cut` too) with the narration on that cue's sample (the voice track kept silent until the spoken span there ends, 109.64 s, so the tail of the last line before the cut is not heard), and goes on exactly as after the normal fall: `wake`, "Hayatım, uyan", the bedroom placement (12.7), `end`, Idle.
 - This is the timeline's only jump; 11.2's "no jumps" predates it.
@@ -259,8 +263,8 @@ Walk mode exception for display only: if at `kick` the view is dimmed (Beyond) o
 | Film mode, trainee walks away from their spot | View dims with "Yerinde kal"; the timeline continues. |
 | Walk mode, steps on the plank before `step_on` | Beyond: the view dims until they step back or the cue unlocks the plank. |
 | Walk mode, hurries past the unlocked limit | The wall there shows (slice 2 B3). No fall: forward and backward limits never cause one. |
-| Walk mode, leans far out or steps toward the side | The side wall shows from 0.35 m; nothing else while the head stays within 0.45 m of the rest line or comes back within 0.6 s. |
-| Walk mode (VoiceWaits), really steps off the side over the gap before `kick` | Past 0.45 m for 0.6 s: early fall (11.6): instant black with the rush, 2 s, the narrator's line when recorded, then `black`, `wake`, the bedroom, `end`. Tune 0.45 m and 0.6 s on the headset. |
+| Walk mode, leans far out or steps toward the side | The plank's side wall (at 0.45 m) shows from 0.35 m off the rest line; nothing else while the head stays within 0.55 m of the rest line or comes back within 0.6 s (2026-12-23; were 0.35, 0.10 and 0.45 m). On the slab no wall shows. |
+| Walk mode (VoiceWaits), really steps off the side over the gap before `kick` | Past 0.55 m for 0.6 s: early fall (11.6): instant black with the rush, 2 s, the narrator's line when recorded, then `black`, `wake`, the bedroom, `end`. Tune 0.55 m and 0.6 s on the headset. |
 | Walk mode, never leaves the slab | Carried at `step_on` + 8 s, again after `one_more`, guaranteed at `sway`. Falls at `kick`. |
 | Walk mode, goes back to the slab | Allowed. Carried out again by the next rule. |
 | Walk mode, crouches or kneels | Nothing changes. |
@@ -326,7 +330,7 @@ The `slip` is not a user decision yet `[test]`. It was added on 2026-12-11 after
 ### 12.7 Bedroom placement
 - The trainee may be anywhere in the room and facing any way when the fall ends, so the bedroom is placed relative to them, not at a fixed spot.
 - While black, shortly before the fade-in, sample the head position and yaw. Place the rig so that the head is at the sitting-up spot on the bed, the headboard is behind the head's yaw, and the mattress top is 0.75 m below the current head height. A standing trainee then sees their legs disappear under the blanket; a seated trainee gets the same picture at a lower real height.
-- The partner's voice is placed on the trainee's left at pillow height.
+- The partner's voice comes from her mouth (`Bed/PartnerMouth`, about 0.7 m to the trainee's left at head height) once the listener is in the bedroom; the first faint line in the black still follows the head, 1 m to its left (user decision 2026-12-23).
 - `lift` is set to zero in the same black frame.
 
 ### 12.8 What stays out
@@ -396,7 +400,7 @@ Variant C: from `kick` the plank tips sideways (object only, 25 degrees over 1.5
 ### 13.5 Wake-up
 - After the hard cut, the dark and the silence are the release; do not fill them.
 - The bedroom is the opposite of the plank in every sense channel: warm, dry, close walls, soft sound, nothing moving.
-- Fade-in is slow enough to read as eyes opening (1.2 s), and the first thing in view is the ceiling line and the blanket, not the partner.
+- Fade-in is slow enough to read as eyes opening (1.2 s), and the first thing in view is the ceiling line and the blanket, not the partner: she sits about 80 degrees to the trainee's left and is found by turning to her voice.
 
 ## 14. Scene additions by narration line (user decisions, 2026-12-08)
 Worked through the narration line by line with the user. Items here are `[decided]` unless tagged; they add to
@@ -422,7 +426,7 @@ section 6 and 13, they do not replace them. Restraint rule (13.1) still applies:
 | `voices` | Bir şey olmaz | Voice B is dry (no reverb), very close to the ear, almost a whisper. Needs the voice stem. |
 | `one_more` | Bir adım daha atıyorsun | The fog from `voices` opens again with the step: the full height and the city come back. |
 | `sway` | Bacakların titremeye başlıyor... | The trainee's own trouser legs and boots tremble (the legs stand-in only; the view never moves). A thin continuous controller rumble if a controller is held. |
-| `wake` | Hayatım, uyan... | Rain on the bedroom window (the same rain, now harmless), the bedside clock at 07:47, work clothes and a helmet on a chair. The partner is never seen: her voice from the left, then slippers walking away, and warm hallway light through the door she leaves ajar. |
+| `wake` | Hayatım, uyan... | Rain on the bedroom window (the same rain, now harmless), the bedside clock at 07:47, work clothes and a helmet on a chair. The partner sits up beside the trainee and stays (user decision 2026-12-23; she used to be heard only, then leave in her slippers): her voice from her mouth, her slippers on the floor by her side, the hallway light warm through the door ajar from the first frame. No slippers walking away and no door sound. |
 | `nightmare` | Oh, kabusmuş | Warm morning light through a gap in the curtains, the opposite of the dream's cold grey. |
 | `check_body` | Vücudunu yokluyorsun... | A hand touching the chest gets a slow, calm heartbeat pulse on the controller (the answer to the racing heartbeat on the plank). |
 

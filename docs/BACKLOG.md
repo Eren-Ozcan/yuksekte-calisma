@@ -16,7 +16,7 @@ taken; kept here only as a record in case the walls are revisited after the Ques
 
 ### Early fall: built 2026-12-16 (slice 3, W4)
 Built as INTERACTION_PLAN "W4: early fall"; the rule is in DESIGN 11.6. Still open, for the headset run:
-- `[test]` threshold: earlyFallSide 0.45 m from the plank's rest line (0.85 m at the slab's corner over the gap,
+- `[test]` threshold: earlyFallSide 0.55 m (0.45 m until the user feedback of 2026-12-23) from the plank's rest line (0.85 m at the slab's corner over the gap,
   0.05 < s <= 0.25, where the stick alone reaches 0.75 m), over the gap from s = 0.05: does leaning out to look down
   stay under it, and does a real step off the side reach it?
 - `[test]` dwell: earlyFallDwell 0.6 s; the black before the jump, earlyFallBlack 2 s.
