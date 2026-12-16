@@ -45,6 +45,11 @@ V7_STAGING = os.path.join(ROOT, "Logs", "blender", "slice3", "staging")
 PARTS = ARGS[ARGS.index("--parts") + 1].split(",") if "--parts" in ARGS else ["glove", "watch", "sleeves", "torso"]
 PREVIEWS = ARGS[ARGS.index("--previews") + 1] if "--previews" in ARGS else "all"
 NO_PREVIEW = "--no-preview" in ARGS
+# --open-key adds the relaxed open hand as a shape key "Open" on both gloves (the basis stays the closed fist) and, with
+# previews on, renders the open-hand previews instead of the kit's. --preview-dir <dir> moves the previews and reports.
+OPEN_KEY = "--open-key" in ARGS
+if "--preview-dir" in ARGS:
+    PREVIEW = ARGS[ARGS.index("--preview-dir") + 1]
 os.makedirs(STAGING, exist_ok=True)
 os.makedirs(PREVIEW, exist_ok=True)
 # The v7 helpers write where these point.
@@ -227,6 +232,18 @@ CUFF = [(-0.006, 0.0345, 0.0240, "binding"), (-0.035, CUFF_A, CUFF_B, "knit"),
 THUMB = [((-0.050, -0.015, 0.049), 0.0126), ((-0.055, -0.021, 0.068), 0.0116),
          ((-0.053, -0.032, 0.095), 0.0104), ((-0.050, -0.035, 0.102), 0.0088)]
 
+# The relaxed open hand (shape key "Open", --open-key): the same cage, only the fingers and the thumb move; the palm,
+# its pads and the cuff stay where they are. Per finger, in FINGERS' order: the splay (degrees about the hand's y, + to
+# the little finger) and the flexion at the knuckle, the middle joint and the end joint (degrees towards the palm, each
+# added to the one before). The phalanges keep the closed pose's lengths (0.45 / 0.30 / 0.25 of the finger).
+OPEN_FINGERS = [(-7.0, (10.0, 18.0, 10.0)),
+                (-1.5, (12.0, 22.0, 12.0)),
+                (4.0, (14.0, 25.0, 13.0)),
+                (11.0, (16.0, 28.0, 14.0))]
+# Thumb: the direction of each segment from the base loop's centre (Unity axes, normalised), the lengths kept from THUMB:
+# out to the side and a little to the palm, slightly bent.
+OPEN_THUMB_DIRS = [(-0.55, -0.25, 0.80), (-0.58, -0.36, 0.73), (-0.40, -0.45, 0.80), (-0.25, -0.55, 0.80)]
+
 
 def finger_joints(mcp, length, r, ahead):
     """Knuckle, middle joint, end joint and tip of a finger curled round the grip, in the plane x = const (v7)."""
@@ -270,30 +287,55 @@ def ring_points(c, dorsal, side, hx, hy, bulge_top=0.0):
     return pts
 
 
-def finger_stations(mcp, length, r, ahead):
-    """(centre, tangent, half width, half height, dorsal bulge, segment) along a curled finger, from the knuckle."""
-    m, p1, p2, tip = finger_joints(mcp, length, r, ahead)
+def open_finger_joints(mcp, length, splay, flex):
+    """Knuckle, middle joint, end joint and tip of a relaxed open finger, in the plane of its splay; and its side axis."""
+    m = Vector(mcp)
+    ps = math.radians(splay)
+    side = Vector((math.cos(ps), 0.0, -math.sin(ps)))
+    pts, theta = [m], 0.0
+    for seg, bend in zip((0.45, 0.30, 0.25), flex):
+        theta += math.radians(bend)
+        t = Vector((math.sin(ps) * math.cos(theta), -math.sin(theta), math.cos(ps) * math.cos(theta)))
+        pts.append(pts[-1] + t * (seg * length))
+    return pts, side
+
+
+def finger_stations(mcp, length, r, ahead, open_spec=None):
+    """(centre, tangent, half width, half height, dorsal bulge, segment, dorsal, side) along a finger, from the knuckle:
+    curled round the grip, or relaxed and open with open_spec = (splay, flexions). The rings are the same in both poses,
+    so ring vertex j sits at the same place on the finger (dorsal = the back of the finger, side = towards +x)."""
+    if open_spec is None:
+        m, p1, p2, tip = finger_joints(mcp, length, r, ahead)
+        frame = finger_frame
+    else:
+        (m, p1, p2, tip), side_axis = open_finger_joints(mcp, length, *open_spec)
+
+        def frame(c, t, s=side_axis):
+            return t.cross(s).normalized(), s      # dorsal: square to the finger, away from the palm
     t1, t2, t3 = (p1 - m).normalized(), (p2 - p1).normalized(), (tip - p2).normalized()
     j1, j2 = (t1 + t2).normalized(), (t2 + t3).normalized()
     R = r * CAGE_GROW
-    return [
+    st = [
         (m, t1, R * 1.00, R * 1.00, 0.0, "root"),
         (m + (p1 - m) * 0.50, t1, R * 1.00, R * 0.98, 0.0010, "prox"),
         (p1, j1, R * 1.03, R * 1.00, 0.0016, "pip"),
         (p2, j2, R * 0.96, R * 0.93, 0.0008, "dip"),       # LOD: no mid / dist stations (one band per phalanx)
         (tip - t3 * (0.45 * r), t3, R * 0.80, R * 0.76, 0.0, "tip"),
-    ], tip + t3 * 0.25 * r, t3
+    ]
+    return [s_ + frame(s_[0], s_[1]) for s_ in st], tip + t3 * 0.25 * r, t3
 
 
-def glove_cage():
+def glove_cage(pose="closed"):
+    """The glove's cage, the fist closed round the grip or (pose "open") the relaxed open hand: the same vertices and
+    faces in the same order either way, only the fingers' and the thumb's points move."""
     use_kit_palette()
     cg = Cage()
     # --- finger roots: each finger's first ring, the shared corners averaged between neighbours
-    stations = [finger_stations(mcp, length, r, ahead) for _, mcp, length, r, ahead in FINGERS]
+    stations = [finger_stations(mcp, length, r, ahead, OPEN_FINGERS[k] if pose == "open" else None)
+                for k, (_, mcp, length, r, ahead) in enumerate(FINGERS)]
     roots = []
     for st, _, _ in stations:
-        c, t, hx, hy, bulge, _ = st[0]
-        dorsal, side = finger_frame(c, t)
+        c, t, hx, hy, bulge, _, dorsal, side = st[0]
         # The root ring spans half the gap to the neighbours sideways.
         roots.append(ring_points(c, dorsal, side, 0.0105 * CAGE_GROW, hy, 0.0))
     top, bot, mid = [None] * 9, [None] * 9, [None] * 9
@@ -358,8 +400,7 @@ def glove_cage():
                 end_ring[18 - (2 * k + 2)], end_ring[18 - (2 * k + 1)], end_ring[18 - 2 * k],
                 end_ring[19] if k == 0 else inner_mid[2 * k]]
         prev = root
-        for i, (c, t, hx, hy, bulge, seg) in enumerate(st[1:], start=1):
-            dorsal, side = finger_frame(c, t)
+        for i, (c, t, hx, hy, bulge, seg, dorsal, side) in enumerate(st[1:], start=1):
             ring = [cg.v(p) for p in ring_points(c, dorsal, side, hx, hy, bulge)]
 
             def fpart(j, seg=seg):
@@ -373,8 +414,7 @@ def glove_cage():
             cg.band(prev, ring, fpart)
             prev = ring
         # Fingertip: a smaller ring then a fan, leather all round the tip.
-        c, t, hx, hy, _, _ = st[-1]
-        dorsal, side = finger_frame(c, t)
+        c, t, hx, hy, _, _, dorsal, side = st[-1]
         tip_ring = [cg.v(p) for p in ring_points(tip_p - tip_t * 0.0035, dorsal, side, hx * 0.62, hy * 0.6)]
         cg.band(prev, tip_ring, lambda j: "palm" if j >= 3 else "glove")
         cg.cap(tip_ring, "palm", centre=tip_p)
@@ -383,6 +423,11 @@ def glove_cage():
     loop_pts = [b_pos(v) for v in loop]
     c0 = sum(loop_pts, Vector()) / 8
     path = [c0] + [Vector(p) for p, _ in THUMB]
+    if pose == "open":       # the same segment lengths, turned out to the side
+        lengths = [(b_ - a_).length for a_, b_ in zip(path, path[1:])]
+        path = [c0]
+        for d_, l_ in zip(OPEN_THUMB_DIRS, lengths):
+            path.append(path[-1] + Vector(d_).normalized() * l_)
     radii = [None] + [r for _, r in THUMB]
     t0 = (path[1] - path[0]).normalized()
     # The root loop's own frame: dorsal towards loop vertex 3 (the palm's side), the angles of its vertices kept.
@@ -445,13 +490,48 @@ def grip_stub(cg):
     cg.cap(rings[-1], "grip", centre=grip_centre(0.0462))
 
 
+OPEN_CO = {}     # glove name -> the open hand's vertex positions (Blender axes), in the basis mesh's vertex order
+
+
 def glove_right():
     cg = glove_cage()
     bm = subdivided("Glove_Right", cg, levels=1)
     detail_glove(bm)
+    if OPEN_KEY:
+        # The open hand: the same cage built in the open pose, smoothed and detailed the same way, so its vertices come
+        # out in the same order as the fist's (checked face by face).
+        bm_open = subdivided("Glove_Right_open", glove_cage("open"), levels=1)
+        detail_glove(bm_open)
+        same_topology(bm, bm_open)
+        OPEN_CO["Glove_Right"] = [v.co.copy() for v in bm_open.verts]
+        bm_open.free()
     # No grip stub in the fist (supervisor review 2026-12-16: it read as a black stick; the trainee holds a real
     # controller they cannot see). grip_stub() stays for reference.
     return finish("Glove_Right", bm, smooth_angle=62)
+
+
+def same_topology(a, b):
+    """Asserts two bmeshes have the same vertices and faces in the same order (each face's vertex indices)."""
+    assert len(a.verts) == len(b.verts) and len(a.faces) == len(b.faces), \
+        f"open pose: {len(b.verts)} vertices / {len(b.faces)} faces, closed {len(a.verts)} / {len(a.faces)}"
+    for v in (a, b):
+        v.verts.index_update()
+        v.faces.index_update()
+    for fa, fb in zip(a.faces, b.faces):
+        assert [v.index for v in fa.verts] == [v.index for v in fb.verts], f"open pose: face {fa.index} differs"
+
+
+def add_open_key(obj, coords):
+    """Shape keys on a glove: "Basis" (the closed fist, the mesh as it is) and "Open" (the relaxed open hand)."""
+    me = obj.data
+    assert len(coords) == len(me.vertices), f"{obj.name}: {len(coords)} open positions for {len(me.vertices)} vertices"
+    obj.shape_key_add(name="Basis", from_mix=False)
+    key = obj.shape_key_add(name="Open", from_mix=False)
+    for d, c in zip(key.data, coords):
+        d.co = c
+    key.value = 0.0
+    me.shape_keys.use_relative = True
+    return key
 
 
 def detail_glove(bm):
@@ -1458,6 +1538,190 @@ def previews(log):
             os.remove(os.path.join(PREVIEW, f))
 
 
+# ---------------------------------------------------------------- open hand (shape key "Open"): checks and previews
+
+ASSETS_HANDS = os.path.join(ROOT, "Assets", "Models", "Hands")      # read only: today's gloves, to check the basis
+V8_STAGING = os.path.join(ROOT, "Logs", "blender", "slice4", "staging")   # read only: the v8 watch, sleeves, torso
+
+
+def fix_imported_key(obj):
+    """Blender's FBX importer (5.3, bake_space_transform) converts the mesh from the file's Y-up axes but adds the shape
+    key's deltas unconverted. The file itself is consistent (vertices and deltas both in the file's axes, which Unity
+    reads), so here the imported key is put right: a delta read as (x, y, z) is really (x, -z, y) in Blender axes."""
+    keys = obj.data.shape_keys.key_blocks
+    basis = keys["Basis"]
+    for name in [k.name for k in keys if k.name != "Basis"]:
+        for kd, bd in zip(keys[name].data, basis.data):
+            d = kd.co - bd.co
+            kd.co = bd.co + Vector((d.x, -d.z, d.y))
+
+
+def check_open_key(paths, log):
+    """Reads the exported gloves back: the key "Open" is there with one position per vertex, it matches what was built,
+    and the basis is today's glove (Assets/Models/Hands) vertex for vertex."""
+    ok = True
+    for name in ("Glove_Right", "Glove_Left"):
+        root, objs = g.import_fbx(paths[name])
+        me = root.data
+        keys = me.shape_keys.key_blocks if me.shape_keys else []
+        names = [k.name for k in keys]
+        want = OPEN_CO["Glove_Right"] if name == "Glove_Right" else \
+            [Vector((-c.x, c.y, c.z)) for c in OPEN_CO["Glove_Right"]]
+        line = f"{name}.fbx re-imported: {len(me.vertices)} vertices, {g.tri_count(root)} triangles, keys {names}"
+        good = "Open" in names and len(keys["Open"].data) == len(me.vertices) == len(want)
+        if good:
+            fix_imported_key(root)
+            d_open = max((k.co - w).length for k, w in zip(keys["Open"].data, want))
+            moved = max((k.co - v.co).length for k, v in zip(keys["Open"].data, me.vertices))
+            good &= d_open < 1e-4
+            line += f"; Open vs built max {d_open * 1000:.3f} mm, furthest vertex move {moved * 1000:.1f} mm"
+        today = os.path.join(ASSETS_HANDS, name + ".fbx")
+        if os.path.exists(today):
+            t_root, t_objs = g.import_fbx(today)
+            tv = t_root.data.vertices
+            if len(tv) == len(me.vertices):
+                d = max((a.co - b.co).length for a, b in zip(tv, me.vertices))
+                same = d < 1e-5
+                line += f"; basis vs Assets max {d * 1000:.4f} mm ({'same' if same else 'DIFFERS'})"
+            else:
+                same = False
+                line += f"; basis vs Assets: vertex count {len(me.vertices)} vs {len(tv)} (DIFFERS)"
+            good &= same
+            for o in t_objs.values():
+                bpy.data.objects.remove(o, do_unlink=True)
+        line = ("ok " if good else "FAIL ") + line
+        ok &= good
+        log.append(line)
+        print("[v8]", line, flush=True)
+        for o in objs.values():
+            bpy.data.objects.remove(o, do_unlink=True)
+    return ok
+
+
+def set_open(obj, w):
+    obj.data.shape_keys.key_blocks["Open"].value = w
+
+
+def open_previews(log):
+    """Closed against open (right glove), the blend at 0.25 / 0.5 / 0.75, the open hands on controller stand-ins and from
+    the trainee's eye; every image from the re-imported FBX files, the hand opened by the key's value."""
+    st = Stage()
+    mats = {"GlovesPalette": kit_material(), "ScenePropsPalette": g.props_material()}
+    right, _ = st.load(os.path.join(STAGING, "Glove_Right.fbx"), mats)
+    left, left_objs = st.load(os.path.join(STAGING, "Glove_Left.fbx"), mats)
+    gloves = (right, left)
+    for o in gloves:
+        fix_imported_key(o)
+    kit = {"right": right, "left": left}
+    kit["watch"], _ = st.load(os.path.join(V8_STAGING, "Wristwatch_Worn.fbx"), mats)
+    mount = next(o for o in left_objs.values() if o.name.startswith("WatchMount"))
+    kit["watch"].parent = mount
+    kit["watch"].matrix_parent_inverse = Matrix.Identity(4)
+    kit["watch"].matrix_basis = Matrix.Identity(4)
+    kit["upper_r"], _ = st.load(os.path.join(V8_STAGING, "UpperArm.fbx"), mats)
+    kit["fore_r"], _ = st.load(os.path.join(V8_STAGING, "Forearm.fbx"), mats)
+    kit["upper_l"] = st.copy(kit["upper_r"])
+    kit["fore_l"] = st.copy(kit["fore_r"])
+    kit["torso"], _ = st.load(os.path.join(V8_STAGING, "Torso_v5.fbx"), mats)
+    backdrop = bpy.data.objects.new("Backdrop", bpy.data.meshes.new("Backdrop"))
+    gb = bmesh.new()
+    bmesh.ops.create_grid(gb, x_segments=1, y_segments=1, size=4)
+    gb.to_mesh(backdrop.data)
+    gb.free()
+    backdrop.data.materials.append(g.plain_material("P_Backdrop", (0.18, 0.18, 0.19), 0.8))
+    bpy.context.scene.collection.objects.link(backdrop)
+    st.everything.append(backdrop)
+    ident = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    for name in ("torso", "upper_r", "fore_r", "upper_l", "fore_l"):
+        g.place(kit[name], *ident, (5.0, 0.0, 5.0))
+
+    def opened(w):
+        for o in gloves:
+            set_open(o, w)
+
+    # --- 1. the right glove alone: closed | open, and the blend
+    g.place(right, *ident, (0, 0, 0))
+    g.place(left, *ident, (0.40, 0, 0))
+    backdrop.location = (0, 0, -0.11)
+    st.show([right, backdrop])
+    c = (0.0, -0.010, 0.060)
+    views = (("back", (0.03, 0.34, 0.03), (0, 0, 1)), ("palm", (0.03, -0.34, 0.07), (0, 0, 1)),
+             ("side_thumb", (-0.34, 0.0, 0.06), (0, 1, 0)), ("side_little", (0.34, 0.02, 0.06), (0, 1, 0)),
+             ("34", (-0.22, 0.19, 0.30), (0, 1, 0)), ("front", (-0.03, 0.04, 0.38), (0, 1, 0)))
+    for name, loc, up in views:
+        shots = []
+        for w, label in ((0.0, "closed"), (1.0, "open")):
+            opened(w)
+            shots.append(st.shot(f"right_{name}_{label}.png", loc, c, lens=55, up_u=up, res=(760, 700)))
+        side_by_side(shots, os.path.join(PREVIEW, f"compare_right_{name}.png"))
+    for name, loc, up in (views[2], views[4], views[0]):
+        shots = []
+        for w in (0.0, 0.25, 0.5, 0.75, 1.0):
+            opened(w)
+            shots.append(st.shot(f"right_{name}_w{int(w * 100):03d}.png", loc, c, lens=55, up_u=up, res=(560, 520)))
+        side_by_side(shots, os.path.join(PREVIEW, f"blend_right_{name}.png"))
+    opened(0.5)
+    st.shot("right_34_half.png", views[4][1], c, lens=55, res=(900, 800))
+    # Both open gloves, backs up, side by side (the left one is the mirror).
+    opened(1.0)
+    st.show([right, left, kit["watch"], backdrop])
+    st.shot("both_open_backs.png", (0.20, 0.85, 0.05), (0.20, 0.0, 0.05), lens=50, up_u=(0, 0, 1), res=(1000, 760))
+
+    # --- 2. on the controller stand-ins at the ControllerHands pose: where the open fingers leave the (unseen) controller
+    stand = g.build_controller_standins()
+    st.everything.extend(stand)
+    anchors = {}
+    for side, root in ((1, right), (-1, left)):
+        ap = Vector((side * 0.11, 0.0, 0.0))
+        az = Vector((0.0, -math.sin(math.radians(20)), math.cos(math.radians(20))))
+        ax_, ay_, az_ = g.look_rotation(az, (0, 1, 0))
+        anchors[side] = (ax_, ay_, az_, ap)
+        g.place(root, *glove_on_anchor(anchors[side], side))
+    for o in stand:
+        side = 1 if o.name.endswith("R") else -1
+        gl = right if side == 1 else left
+        if o.name.startswith("Anchor"):
+            o.hide_render = True
+        else:
+            o.matrix_world = gl.matrix_world @ o.matrix_basis
+    stand = [o for o in stand if not o.name.startswith("Anchor")]
+    backdrop.location = (0, 0, -0.25)
+    st.show([right, left, kit["watch"], backdrop] + stand)
+    for w, label in ((1.0, "open"), (0.0, "closed")):
+        opened(w)
+        st.shot(f"controller_{label}_top.png", (0.0, 0.32, -0.42), (0.0, -0.03, 0.0), lens=40, res=(1000, 800))
+        st.shot(f"controller_{label}_side.png", (0.42, 0.06, -0.02), (0.0, -0.03, -0.02), lens=40, res=(1000, 800))
+    for o in stand:
+        o.hide_render = True
+
+    # --- 3. from the trainee's eye: hands held ahead at waist-chest height, the head pitched down 35 degrees
+    body = load_body(st)
+    site = g.build_site()
+    st.everything.extend(site)
+    backdrop.hide_render = True
+    level = 1.65
+    hands = {s_: anchor_pose(level, s_) for s_ in (1, -1)}
+    pose_rig(kit, body, level, hands)
+    st.show(kit_roots(kit) + [kit["watch"]] + list(body.values()) + site)
+    for pitch in (35, 50):
+        eye, fwd, up = head_pose(level, pitch, 0.0)
+        shots = []
+        for w, label in ((0.0, "closed"), (1.0, "open")):
+            opened(w)
+            shots.append(st.shot(f"eye_pitch{pitch}_{label}.png", eye, eye + fwd, fov=90, up_u=up, res=(900, 900),
+                                 clip=0.1))
+        side_by_side(shots, os.path.join(PREVIEW, f"compare_eye_pitch{pitch}.png"))
+    # The right and left hands from the eye with a narrow lens (about the headset's 20 px per degree).
+    opened(1.0)
+    eye, fwd, up = head_pose(level, 35, 0.0)
+    for side, nm in ((1, "right"), (-1, "left")):
+        gx, gy, gz, wrist = glove_on_anchor(hands[side], side)
+        st.shot(f"eye_hand_{nm}_open_close.png", eye, wrist + gz * 0.06, fov=40, res=(900, 900), clip=0.1)
+    opened(0.5)
+    gx, gy, gz, wrist = glove_on_anchor(hands[1], 1)
+    st.shot("eye_hand_right_half_close.png", eye, wrist + gz * 0.06, fov=40, res=(900, 900), clip=0.1)
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -1466,6 +1730,13 @@ def main():
     if "glove" in PARTS:
         right = glove_right()
         left = mirror_glove(right, "Glove_Left")
+        if OPEN_KEY:
+            # After the mirror (its bmesh round trip would not mirror a key): the left key is the right one mirrored
+            # across x = 0 (Blender x, as mirror_glove does), in the same vertex order.
+            add_open_key(right, OPEN_CO["Glove_Right"])
+            add_open_key(left, [Vector((-c.x, c.y, c.z)) for c in OPEN_CO["Glove_Right"]])
+            log.append(f"open key: {len(right.data.vertices)} vertices, {g.tri_count(right)} triangles per glove "
+                       f"(basis and Open share them)")
         a, b_top, b_bot = cuff_fit(right)
         log.append(f"cuff at the watch: half width {a:.4f}, top {b_top:.4f}, bottom {b_bot:.4f} (strap inner face "
                    f"{CUFF_A:.4f} x {CUFF_B:.4f})")
@@ -1500,7 +1771,12 @@ def main():
     kit_material()
     ok = check_exports(paths) if paths else True
     print(f"[v8] Frame checks {'passed' if ok else 'FAILED'}", flush=True)
-    if not NO_PREVIEW and PREVIEWS == "all":
+    if OPEN_KEY and "glove" in PARTS:
+        ok &= check_open_key(paths, log)
+        print(f"[v8] Open key checks {'passed' if ok else 'FAILED'}", flush=True)
+        if not NO_PREVIEW:
+            open_previews(log)
+    elif not NO_PREVIEW and PREVIEWS == "all":
         previews(log)
     elif not NO_PREVIEW and "glove" in PARTS:
         quick_glove_shots()
