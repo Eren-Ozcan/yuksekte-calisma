@@ -12,6 +12,12 @@ using UnityEngine;
 /// on the cuff. The glove's empties behind the wrist (SleeveEnd, WatchMount) move onto the cuff, so the watch rides on
 /// the forearm like a real one. Built once, on first use, from the glove's own meshes (2 bones, a few thousand
 /// vertices a glove on Quest 2).
+///
+/// Open hand (user request 2026-12-24: "the fingers open while the hand holds nothing"): the glove models carry a blend
+/// shape <see cref="OpenShape"/> (gloves_v8.py --open-key; the basis is the fist closed round the grip). Unity imports these
+/// models with a MeshFilter and MeshRenderer, which draws no blend shapes; the skinned copy made here keeps the blend
+/// shape (a SkinnedMeshRenderer source is skinned the same way and gives its weight), and its bounds cover the open
+/// fingers. <see cref="SetOpen"/> sets the weight (ControllerHands, which builds the copy as soon as the glove shows).
 /// </summary>
 public class GloveCuff : MonoBehaviour
 {
@@ -30,6 +36,9 @@ public class GloveCuff : MonoBehaviour
     public const float CuffThick = 1.2f;
     /// <summary>Glove z back to which the cuff ramps up to <see cref="CuffThick"/> (from 1 at the wrist, z 0).</summary>
     public const float ThickFrom = -0.02f;
+
+    /// <summary>The glove models' blend shape of the relaxed open hand (weight 100: open, 0: the closed fist).</summary>
+    public const string OpenShape = "Open";
 
     Transform cuff;
     Transform watchMount;
@@ -72,20 +81,58 @@ public class GloveCuff : MonoBehaviour
         watchMount.localRotation = on.rotation;
     }
 
+    static readonly List<SkinnedMeshRenderer> skinBuffer = new List<SkinnedMeshRenderer>();
+
+    /// <summary>
+    /// Opens (1) or closes (0) the glove under this root: the <see cref="OpenShape"/> weight on each of its skinned meshes
+    /// that has it, the source and the cuff's skinned copy alike (the copy takes the source's weight when it is built).
+    /// </summary>
+    public static void SetOpen(Transform glove, float open)
+    {
+        if (glove == null) return;
+        float weight = Mathf.Clamp01(open) * 100f;
+        glove.GetComponentsInChildren(true, skinBuffer);
+        foreach (var skin in skinBuffer)
+        {
+            int shape = skin.sharedMesh != null ? skin.sharedMesh.GetBlendShapeIndex(OpenShape) : -1;
+            if (shape >= 0 && skin.GetBlendShapeWeight(shape) != weight) skin.SetBlendShapeWeight(shape, weight);
+        }
+        skinBuffer.Clear();
+    }
+
+    /// <summary>The <see cref="OpenShape"/> weight of the glove's shown skinned mesh, 0-1; -1 when it has none.</summary>
+    public static float OpenOf(Transform glove)
+    {
+        if (glove == null) return -1f;
+        foreach (var skin in glove.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!skin.enabled || skin.sharedMesh == null) continue;
+            int shape = skin.sharedMesh.GetBlendShapeIndex(OpenShape);
+            if (shape >= 0) return skin.GetBlendShapeWeight(shape) / 100f;
+        }
+        return -1f;
+    }
+
     /// <summary>The cuff bone on this glove, building the skinned meshes the first time.</summary>
     public Transform Build()
     {
         if (cuff != null) return cuff;
         cuff = new GameObject("Cuff").transform;
         cuff.SetParent(transform, false);
-        var filters = new List<MeshFilter>(GetComponentsInChildren<MeshFilter>(true));
-        foreach (var filter in filters)
+        // The glove's meshes: plain (MeshFilter and MeshRenderer) or, for a model with blend shapes, the unskinned
+        // SkinnedMeshRenderer Unity imports it with.
+        var sources = new List<(Renderer renderer, Mesh mesh)>();
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
         {
-            var source = filter.GetComponent<MeshRenderer>();
-            if (source == null || filter.sharedMesh == null) continue;
-            var mesh = Instantiate(filter.sharedMesh);
-            mesh.name = filter.sharedMesh.name + " (cuff skinned)";
-            Matrix4x4 toGlove = transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+            if (r is MeshRenderer && r.TryGetComponent<MeshFilter>(out var f) && f.sharedMesh != null) sources.Add((r, f.sharedMesh));
+            else if (r is SkinnedMeshRenderer s && s.sharedMesh != null && s.bones.Length == 0) sources.Add((r, s.sharedMesh));
+        }
+        foreach (var (source, sourceMesh) in sources)
+        {
+            var filter = source.transform;
+            var mesh = Instantiate(sourceMesh);     // keeps the blend shapes
+            mesh.name = sourceMesh.name + " (cuff skinned)";
+            Matrix4x4 toGlove = transform.worldToLocalMatrix * filter.localToWorldMatrix;
             Matrix4x4 fromGlove = toGlove.inverse;
             Vector3[] vertices = mesh.vertices;
             var weights = new BoneWeight[vertices.Length];
@@ -102,11 +149,11 @@ public class GloveCuff : MonoBehaviour
             mesh.boneWeights = weights;
             mesh.bindposes = new[]
             {
-                transform.worldToLocalMatrix * filter.transform.localToWorldMatrix,
-                cuff.worldToLocalMatrix * filter.transform.localToWorldMatrix,
+                transform.worldToLocalMatrix * filter.localToWorldMatrix,
+                cuff.worldToLocalMatrix * filter.localToWorldMatrix,
             };
             var go = new GameObject(filter.name + "Skinned");
-            go.transform.SetParent(filter.transform, false);
+            go.transform.SetParent(filter, false);
             var skinned = go.AddComponent<SkinnedMeshRenderer>();
             skinned.sharedMesh = mesh;
             skinned.bones = new[] { transform, cuff };
@@ -116,7 +163,11 @@ public class GloveCuff : MonoBehaviour
             skinned.receiveShadows = source.receiveShadows;
             skinned.lightProbeUsage = source.lightProbeUsage;
             skinned.quality = SkinQuality.Bone2;
-            // Bounds in the root bone's space, grown for a cuff turned up to 90 degrees.
+            var sourceSkin = source as SkinnedMeshRenderer;
+            for (int shape = 0; shape < mesh.blendShapeCount; shape++)
+                skinned.SetBlendShapeWeight(shape, sourceSkin != null ? sourceSkin.GetBlendShapeWeight(shape) : 0f);
+            // Bounds in the root bone's space, grown for a cuff turned up to 90 degrees, and over every blend shape at
+            // full weight (the open fingers reach about 7 cm further than the fist).
             Bounds b = new Bounds(Vector3.zero, Vector3.zero);
             bool first = true;
             foreach (var p in vertices)
@@ -124,6 +175,13 @@ public class GloveCuff : MonoBehaviour
                 Vector3 q = toGlove.MultiplyPoint3x4(p);
                 if (first) { b = new Bounds(q, Vector3.zero); first = false; }
                 else b.Encapsulate(q);
+            }
+            var deltas = new Vector3[vertices.Length];
+            for (int shape = 0; shape < mesh.blendShapeCount; shape++)
+            {
+                mesh.GetBlendShapeFrameVertices(shape, mesh.GetBlendShapeFrameCount(shape) - 1, deltas, null, null);
+                for (int v = 0; v < vertices.Length; v++)
+                    if (deltas[v] != Vector3.zero) b.Encapsulate(toGlove.MultiplyPoint3x4(vertices[v] + deltas[v]));
             }
             float back = Mathf.Max(0f, -b.min.z);
             b.Encapsulate(new Vector3(back, back, 0f));

@@ -264,6 +264,8 @@ public static class SiteGreyboxBuilder
         // The harness to take, look at and put back (slice 3, W3); null without the harness kit.
         var harnessGrab = BuildHarnessGrab(harnessModel, heldHarness, systems, rig.transform, timeline, startSpot, plankMotion);
         if (harnessGrab != null) SetRef(director, "harness", harnessGrab);
+        // A hand holding the harness keeps its controller glove closed (the open hand otherwise, 2026-12-24).
+        if (harnessGrab != null) SetRef(controllerGloves, "harness", harnessGrab);
         // The actions the voice waits for (docs/INTERACTION_PLAN.md, build contract slices 1, 2 and 3).
         var guided = BuildGuidedActions(rig.transform, centerEye, startSpot, surroundings, gap, palm, watch, controllerGloves, harnessGrab);
         SetRef(director, "actions", guided);
@@ -2004,7 +2006,8 @@ public static class SiteGreyboxBuilder
             root.SetParent(go.transform, false);
             if (GlovesKit.Available)
             {
-                // The Blender work gloves closed round the grip (slice 3, W2.1/W2.2), in the hand frame itself (identity
+                // The Blender work gloves closed round the grip (slice 3, W2.1/W2.2; their blend shape "Open" is the relaxed
+                // open hand, which ControllerHands shows while the hand holds nothing), in the hand frame itself (identity
                 // under the root ControllerHands poses), on the gloves' palette, with their empties SleeveEnd and, on the
                 // left glove, WatchMount (ControllerHands keeps their poses as constants; SiteSceneTests checks them).
                 GlovesKit.Instantiate(right ? "Glove_Right" : "Glove_Left", root);

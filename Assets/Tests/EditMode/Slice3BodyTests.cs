@@ -168,12 +168,14 @@ public class Slice3BodyTests
             Assert.Less(Vector3.Distance(model.InverseTransformPoint(sleeveEnd.position), new Vector3(0f, 0f, -SleeveEndBack)), 1e-3f,
                 $"{name}: SleeveEnd 0.078 m behind the wrist on the glove's axis");
             Assert.AreEqual(ControllerHands.SleeveEndBack, SleeveEndBack, 1e-6f, "the arm's end constant");
-            var mesh = model.GetComponentInChildren<MeshFilter>(true)?.sharedMesh;
+            var meshFilter = model.GetComponentInChildren<MeshFilter>(true);
+            var mesh = meshFilter?.sharedMesh;
             Assert.IsNotNull(mesh, $"{name}: a mesh");
+            // The open hand (2026-12-24): a blend shape on the same mesh (GloveCuff's skinned copy draws it).
+            Assert.GreaterOrEqual(mesh.GetBlendShapeIndex(GloveCuff.OpenShape), 0, $"{name}: the open hand's blend shape");
             // Imported in the hand frame itself: no root turn, the fingers along +z, the thumb on -x (right) / +x (left).
             Assert.Less(Quaternion.Angle(model.localRotation, Quaternion.identity), 0.5f, $"{name}: no root rotation on import");
             Assert.AreEqual(Vector3.one, model.localScale, $"{name}: unit scale");
-            var meshFilter = model.GetComponentInChildren<MeshFilter>(true);
             Assert.Less(Quaternion.Angle(meshFilter.transform.rotation, model.rotation), 0.5f, $"{name}: the mesh in the root's axes");
             Assert.Greater(mesh.bounds.max.z, 0.10f, $"{name}: the fingers reach forward (+z)");
             Assert.Less(mesh.bounds.min.z, -0.08f, $"{name}: the cuff behind the wrist (-z)");
@@ -1873,7 +1875,12 @@ public class Slice3BodySceneTests
         return prop.objectReferenceValue as T;
     }
 
-    static string MeshPath(Renderer r) => AssetDatabase.GetAssetPath(r.GetComponent<MeshFilter>()?.sharedMesh);
+    static string MeshPath(Renderer r) => AssetDatabase.GetAssetPath(
+        r is SkinnedMeshRenderer s ? s.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh);
+
+    // The glove's renderer as the scene saves it (GloveCuff's skinned copy is made only at run time).
+    static Renderer[] GloveRenderers(Transform root) =>
+        root.GetComponentsInChildren<Renderer>(true).Where(r => !SiteSceneTests.IsBuiltSkinnedCopy(r)).ToArray();
 
     [Test]
     public void TheScenesGloves_AreTheFbxModels_WithTheGlovesPalette_TheLeftHasAWatchMount_TheWatchIsTheWornOne()
@@ -1884,8 +1891,10 @@ public class Slice3BodySceneTests
         foreach (var (root, model) in new[] { (hands.LeftGlove, "Glove_Left"), (hands.RightGlove, "Glove_Right") })
         {
             Assert.IsNotNull(root, model);
-            var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+            var renderers = GloveRenderers(root);
             Assert.AreEqual(1, renderers.Length, $"{root.name}: one renderer (the FBX glove)");
+            var gloveMesh = renderers[0] is SkinnedMeshRenderer skin ? skin.sharedMesh : renderers[0].GetComponent<MeshFilter>()?.sharedMesh;
+            Assert.GreaterOrEqual(gloveMesh.GetBlendShapeIndex(GloveCuff.OpenShape), 0, $"{root.name}: the open hand's blend shape");
             Assert.AreEqual($"Assets/Models/Hands/{model}.fbx", MeshPath(renderers[0]), $"W2 test 1: {root.name} wears {model}.fbx");
             Assert.AreEqual("GlovesPalette", renderers[0].sharedMaterial?.name, $"W2 test 1: {root.name} has the glove material");
             Assert.IsNotNull(root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "SleeveEnd"), $"{root.name}: SleeveEnd");
@@ -1900,6 +1909,18 @@ public class Slice3BodySceneTests
         Assert.IsTrue(watchRenderers.Any(r => MeshPath(r) == "Assets/Models/Hands/Wristwatch_Worn.fbx"), "W2.2: the worn watch model");
         Assert.IsTrue(watchRenderers.All(r => MeshPath(r) == "Assets/Models/Hands/Wristwatch_Worn.fbx"), "no bedside watch on the wrist");
         Assert.IsNotNull(watch.transform.Find("Model"), "the watch keeps its Model child");
+    }
+
+    [Test]
+    public void TheScenesControllerGloves_ReadTheHarness_AndCloseOverAboutATenthOfASecond()
+    {
+        // The open hand (2026-12-24): a hand holding the harness keeps its glove closed, so the gloves read the harness.
+        var director = Object.FindFirstObjectByType<FilmDirector>();
+        var hands = Field<ControllerHands>(director, "controllerGloves");
+        var harness = Object.FindFirstObjectByType<HarnessGrab>(FindObjectsInactive.Include);
+        Assert.IsNotNull(harness, "the scene's HarnessGrab");
+        Assert.AreEqual(harness, Field<HarnessGrab>(hands, "harness"), "ControllerHands.harness");
+        Assert.That(hands.HandCloseTime, Is.InRange(0.08f, 0.12f), "open to closed in about 0.1 s");
     }
 
     [Test]
@@ -1932,9 +1953,9 @@ public class Slice3BodySceneTests
         }
         // Point 5: what the new parts add to the render budget (SiteSceneTests.RenderCost keeps the guard).
         var hands = arms.Hands;
-        int gloveRenderers = hands.LeftGlove.GetComponentsInChildren<MeshRenderer>(true).Length + hands.RightGlove.GetComponentsInChildren<MeshRenderer>(true).Length;
-        int gloveTriangles = hands.LeftGlove.GetComponentsInChildren<MeshFilter>(true).Concat(hands.RightGlove.GetComponentsInChildren<MeshFilter>(true))
-            .Sum(f => f.sharedMesh.triangles.Length / 3);
+        var gloveParts = GloveRenderers(hands.LeftGlove).Concat(GloveRenderers(hands.RightGlove)).ToArray();
+        int gloveRenderers = gloveParts.Length;
+        int gloveTriangles = gloveParts.Sum(r => (r is SkinnedMeshRenderer sk ? sk.sharedMesh : r.GetComponent<MeshFilter>().sharedMesh).triangles.Length / 3);
         var watch = Field<Wristwatch>(director, "watch");
         int watchTriangles = watch.GetComponentsInChildren<MeshFilter>(true).Sum(f => f.sharedMesh.triangles.Length / 3);
         int torsoTriangles = torso.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3;

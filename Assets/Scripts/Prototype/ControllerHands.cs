@@ -23,6 +23,11 @@ using UnityEngine;
 /// end, <see cref="ArmRig"/>) and <see cref="WatchMountPosition"/> / <see cref="WatchMountEuler"/> (the watch on the
 /// left glove, <see cref="Wristwatch"/>). Both poses are computed from the same hand frame as the glove, never read from
 /// the glove's transform, so they cannot lag a frame behind it whatever order the scripts run in.
+///
+/// Open hand (user request 2026-12-24): a glove holding nothing is a relaxed open hand (the models' blend shape
+/// <see cref="GloveCuff.OpenShape"/>). It closes with the controller's grip button (the analog hand trigger, fully
+/// squeezed: the fist) and stays closed while that hand holds the harness (<see cref="HarnessGrab"/>), easing over
+/// <see cref="handCloseTime"/>. Tests and previews drive it with <see cref="GripOverride"/> and <see cref="HoldingOverride"/>.
 /// </summary>
 public class ControllerHands : MonoBehaviour
 {
@@ -42,6 +47,10 @@ public class ControllerHands : MonoBehaviour
     [Tooltip("[test] The right hand's turn on the grip about its wrist, Euler degrees in the anchor's space (mirrored for " +
              "the left hand). Zero: fingers along the anchor's +z, thumb side up, right palm towards -x.")]
     [SerializeField] Vector3 gripRotation = Vector3.zero;
+    [Tooltip("Seconds a controller glove takes to go from open to the closed fist, or back (grip button, the harness).")]
+    [SerializeField] float handCloseTime = 0.1f;
+    [Tooltip("The harness: while a hand holds it, that glove stays closed.")]
+    [SerializeField] HarnessGrab harness;
 
     public Transform LeftAnchor { get => leftAnchor; set => leftAnchor = value; }
     public Transform RightAnchor { get => rightAnchor; set => rightAnchor = value; }
@@ -49,6 +58,8 @@ public class ControllerHands : MonoBehaviour
     public Transform RightGlove { get => rightGlove; set => rightGlove = value; }
     public Vector3 WristOffset { get => wristOffset; set => wristOffset = value; }
     public Vector3 GripRotation { get => gripRotation; set => gripRotation = value; }
+    public float HandCloseTime { get => handCloseTime; set => handCloseTime = value; }
+    public HarnessGrab Harness { get => harness; set => harness = value; }
 
     /// <summary>Gloves shown (the dream) or hidden. Set by the film. The hand frames are there either way.</summary>
     public bool Dressed { get; set; }
@@ -107,21 +118,81 @@ public class ControllerHands : MonoBehaviour
     /// </summary>
     public System.Func<bool, bool> ControllerOverride { get; set; }
 
+    /// <summary>
+    /// Test and preview hook: when set, replaces the grip button's analog value on a side, 0 released to 1 squeezed
+    /// (argument: true for the right hand).
+    /// </summary>
+    public System.Func<bool, float> GripOverride { get; set; }
+
+    /// <summary>
+    /// Test and preview hook: when set, replaces "this hand holds the harness" (argument: true for the right hand).
+    /// </summary>
+    public System.Func<bool, bool> HoldingOverride { get; set; }
+
+    // How open each controller glove is, per side (left, right): 1 the relaxed open hand, 0 the fist round the grip.
+    readonly float[] open = { 1f, 1f };
+
+    /// <summary>How open this side's controller glove is now: 1 open, 0 the closed fist.</summary>
+    public float OpenAmount(bool right) => open[right ? 1 : 0];
+
+    /// <summary>How open this side's glove should be: closed while it holds the harness, else less open the harder
+    /// the grip button is squeezed.</summary>
+    public float OpenTarget(bool right)
+    {
+        bool holding = HoldingOverride != null ? HoldingOverride(right) : harness != null && harness.Held && harness.HeldInRight == right;
+        return holding ? 0f : 1f - Mathf.Clamp01(Grip(right));
+    }
+
+    float Grip(bool right)
+    {
+        if (GripOverride != null) return GripOverride(right);
+        if (OVRManager.instance == null) return 0f;
+        // Touch controllers only, as HarnessGrab reads the grip button.
+        const OVRInput.Controller touch = OVRInput.Controller.LTouch | OVRInput.Controller.RTouch;
+        return OVRInput.Get(right ? OVRInput.RawAxis1D.RHandTrigger : OVRInput.RawAxis1D.LHandTrigger, touch);
+    }
+
     void Awake()
     {
         Apply(false, leftGlove, default);
         Apply(false, rightGlove, default);
     }
 
-    void LateUpdate() => Refresh();
+    void LateUpdate() => Refresh(Time.deltaTime);
 
-    /// <summary>Poses and shows or hides the gloves for this frame. Public for tests and the editor snapshots.</summary>
-    public void Refresh()
+    /// <summary>
+    /// Poses and shows or hides the gloves for this frame. Public for tests and the editor snapshots: outside play mode
+    /// the hands go straight to how open they should be.
+    /// </summary>
+    public void Refresh() => Refresh(Application.isPlaying ? Time.deltaTime : float.PositiveInfinity);
+
+    /// <summary>As above, the hands opening or closing by this many seconds' worth (infinity: straight there).</summary>
+    public void Refresh(float deltaTime)
     {
         bool left = TryGetFrame(false, out HandFrame leftFrame);
         bool right = TryGetFrame(true, out HandFrame rightFrame);
         Apply(Dressed && left, leftGlove, leftFrame);
         Apply(Dressed && right, rightGlove, rightFrame);
+        Ease(false, Dressed && left, deltaTime);
+        Ease(true, Dressed && right, deltaTime);
+    }
+
+    void Ease(bool right, bool shown, float deltaTime)
+    {
+        int i = right ? 1 : 0;
+        float target = OpenTarget(right);
+        open[i] = handCloseTime > 0f && !float.IsInfinity(deltaTime)
+            ? Mathf.MoveTowards(open[i], target, Mathf.Max(0f, deltaTime) / handCloseTime)
+            : target;
+        if (!shown) return;
+        Transform g = right ? rightGlove : leftGlove;
+        if (g == null) return;
+        // The blend shape is drawn by GloveCuff's skinned copy (Unity imports the glove as a plain mesh, whose
+        // MeshRenderer does not apply blend shapes), so the copy is built as soon as the glove shows.
+        var skin = g.GetComponent<GloveCuff>();
+        if (skin == null) skin = g.gameObject.AddComponent<GloveCuff>();
+        skin.Build();
+        GloveCuff.SetOpen(g, open[i]);
     }
 
     static void Apply(bool show, Transform glove, HandFrame frame)
