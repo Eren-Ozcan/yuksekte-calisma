@@ -345,10 +345,16 @@ public static class SceneSnapshots
             foreach (float pitch in new[] { 45f, 70f, 88f })
             {
                 Stage(pitch, leftLow, rightLow);
-                Shoot($"22_eye_body_pitch{pitch:0}", head.position, head.rotation);
+                ShootSkinned($"22_eye_body_pitch{pitch:0}", head.position, head.rotation);
                 Debug.Log($"[Snapshots] 22_eye_body_pitch{pitch:0}: shoulders {feet.ShoulderPoint(false)} {feet.ShoulderPoint(true)}, " +
                           $"sleeve ends {feet.GetComponent<ArmRig>()?.End(false)} {feet.GetComponent<ArmRig>()?.End(true)}");
             }
+            // The same hands closed (both grip buttons squeezed): the fist round the grip; the views above are the open
+            // hands that hold nothing (2026-12-24).
+            hands.GripOverride = _ => 1f;
+            Stage(45f, leftLow, rightLow);
+            ShootSkinned("22_eye_body_pitch45_fist", head.position, head.rotation);
+            hands.GripOverride = null;
             // The watch glance: the left forearm raised across the body, the back of the wrist turned to the eyes.
             Vector3 wristAt = level + new Vector3(-0.10f, -0.33f, 0.30f);
             Vector3 fingers = new Vector3(0.85f, 0.15f, 0.25f).normalized;
@@ -358,14 +364,15 @@ public static class SceneSnapshots
             var glance = new Pose(wristAt, Quaternion.LookRotation(fingers, Vector3.Cross(fingers, -dorsal)));
             Stage(35f, glance, rightLow);
             Vector3 at = model != null && model.gameObject.activeSelf ? watch.transform.position : wristAt;
-            Shoot("22_eye_watch_glance", head.position, Quaternion.LookRotation(at - head.position));
+            ShootSkinned("22_eye_watch_glance", head.position, Quaternion.LookRotation(at - head.position));
             Vector3 close = head.position + (at - head.position) * 0.55f;
             var camera = Quaternion.LookRotation(at - head.position);
-            Shoot("22_eye_watch_glance_close", close, camera);
+            ShootSkinned("22_eye_watch_glance_close", close, camera);
         }
         finally
         {
             hands.ControllerOverride = null;
+            hands.GripOverride = null;
             hands.Dressed = false;
             watch.Worn = false;
             foreach (var (t, p, r, sc, on) in saved)
@@ -870,6 +877,43 @@ public static class SceneSnapshots
         finally
         {
             folder = null;
+        }
+    }
+
+    /// <summary>
+    /// Shoot with every enabled skinned mesh drawn from a CPU bake of its current bones and blend shapes: a batch-mode
+    /// editor method runs no player loop, so a SkinnedMeshRenderer is drawn as it was last skinned (BodyProbe: the glove
+    /// cuffs drew unturned; the gloves' open and closed hands drew the same, 2026-12-24).
+    /// </summary>
+    static void ShootSkinned(string name, Vector3 position, Quaternion rotation)
+    {
+        if (Only != null && !name.StartsWith("00_") && System.Array.FindIndex(Only, o => name.StartsWith(o)) < 0) return;
+        var baked = new System.Collections.Generic.List<(SkinnedMeshRenderer skin, GameObject copy, Mesh mesh)>();
+        foreach (var skin in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (!skin.enabled || skin.sharedMesh == null) continue;
+            var mesh = new Mesh();
+            skin.BakeMesh(mesh, true);
+            var copy = new GameObject("SnapshotBaked");
+            copy.transform.SetPositionAndRotation(skin.transform.position, skin.transform.rotation);
+            copy.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = copy.AddComponent<MeshRenderer>();
+            r.sharedMaterials = skin.sharedMaterials;
+            r.shadowCastingMode = skin.shadowCastingMode;
+            r.receiveShadows = skin.receiveShadows;
+            r.lightProbeUsage = skin.lightProbeUsage;
+            skin.enabled = false;
+            baked.Add((skin, copy, mesh));
+        }
+        try { Shoot(name, position, rotation); }
+        finally
+        {
+            foreach (var (skin, copy, mesh) in baked)
+            {
+                skin.enabled = true;
+                Object.DestroyImmediate(copy);
+                Object.DestroyImmediate(mesh);
+            }
         }
     }
 
