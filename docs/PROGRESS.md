@@ -1455,6 +1455,8 @@ State when paused:
   flight with its wings on the shoulders (`18_seagull_midflight_close`), the helmet on its side with the brim on the
   slab (`22_helmet_close`, `20_site_props_left`), and the street trees on the curb with their trunks on the sidewalk
   (`22_street_trees_from_start`, `22_street_trees_street_level`). No magenta and no missing textures.
+- **Player build:** `StripUnusedMeshComponents` is 0, so the glove meshes keep their blend shape in the player
+  although only the run-time skinned copy uses it.
 - **Not verified:** the headset (look, frame rate). PlayMode tests were not run. The helmet has no contact shadow (the
   project has no shadows), so "on the slab" comes from the model's bounds (lowest point at 0) and the close view.
   The smoother trunk shading does not show at these distances (the street-level trunk still reads faceted), and only
@@ -1494,3 +1496,32 @@ State when paused:
   `Partner.json` sits a few cm above her drawn mouth (about nose height in `wife_07_face_close`); harmless for the voice. Seen from behind her (not a trainee view)
   the bed's duvet shows light patches in the lightmap at the foot hem; the v4 notes still stand (a small rim kink near
   the trainee's pillow, a dark square on her back from behind, square shoulders, hands overlapping in depth from the eye).
+
+## 2026-12-24: open controller gloves (user request: "the fingers open while the hand holds nothing")
+- **Model:** `Tools/Blender/gloves_v8.py --open-key` adds a shape key "Open" to both v8 gloves (basis: the fist closed
+  round the grip, unchanged to 0.0000 mm; the open fingers move up to 123.5 mm, 1738 vertices, 3472 triangles per
+  glove). Plain `--tag v8` builds the same gloves as before. `Assets/Models/Hands/Glove_Right.fbx` and `Glove_Left.fbx`
+  replaced, `.meta` unchanged (blend shapes on, blend-shape normals calculated: shading looks right from the eye).
+  Blender 5.3 reads the key back wrong under `bake_space_transform` (vertices converted, shape deltas not); the file
+  is right (Unity imports it correctly); the script's checks and previews correct for it (`fix_imported_key`).
+- **Game:** Unity imports the gloves as MeshFilter and MeshRenderer, which draw no blend shapes, so `ControllerHands`
+  builds `GloveCuff`'s skinned copy as soon as a glove shows (it keeps the blend shape; its bounds cover the open
+  fingers). Each side eases its "Open" weight over `handCloseTime` (0.1 s): open by default, closing with the grip
+  button's analog value (`OVRInput.RawAxis1D` hand trigger, Touch controllers) and fully closed while that hand holds
+  the harness (`HarnessGrab.Held` and `HeldInRight`; the builder wires `ControllerHands.harness`). Test and preview
+  hooks: `GripOverride`, `HoldingOverride`. Tracked hands are untouched. `GloveCuff` also accepts an unskinned
+  SkinnedMeshRenderer source.
+- **Scene:** `Tools/pipeline.sh quick 22_eye` (scene rebuilt and baked). `SceneSnapshots.BodyViews` now draws skinned
+  meshes from a CPU bake (`ShootSkinned`; batch mode runs no player loop, so the open and closed hands looked the same)
+  and adds `22_eye_body_pitch45_fist` (both grips squeezed). Frames: `Logs/gloves-open/unity/` (open:
+  `22_eye_body_pitch45.png`, closed: `22_eye_body_pitch45_fist.png`, crops `*_hands_zoom.png`, watch glance).
+- **Tests:** EditMode `OpenHandTests` (the FBX shape, the shape kept through GloveCuff with bounds over the open
+  fingers, open by default, the grip closes that glove in about 0.1 s and halfway for a half squeeze, the harness closes
+  its side only, open and closed hands drawn through the cuff's skin with the cuff still turning); the scene and FBX
+  glove checks in `Slice3BodyTests` read the blend shape and the harness wiring. PlayMode `OpenHandPlayTests` (the real
+  LateUpdate easing; no `EmptySceneFixture`: with it the run hung, both alone and in the full suite, and passed once it
+  was removed, as `VoiceLeadsTests` notes). EditMode 434/434 (`Logs/gloves-open/EditMode_results.xml`);
+  PlayMode 73 total, 68 passed, 0 failed, 5 skipped (the explicit probes) (`Logs/gloves-open/PlayMode_results.xml`).
+- **Not verified:** the headset (the grip's feel, the open hand round the unseen controller). The open fingers are
+  where the controller's ring would be; the controller is not drawn, so nothing shows through. Half way the fingers
+  shorten a little (a straight blend, no in-between key).

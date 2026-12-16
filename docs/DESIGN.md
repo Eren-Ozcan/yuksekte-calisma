@@ -88,7 +88,7 @@ The two uncertain lines were settled on 2026-12-08 from the separated voice trac
 - The trainee is taken out in two stages: to about 0.5 m past the edge at `step_on`, to about 1.5 m at `one_more`. In walk mode they may cover these stages on foot (limits in section 11.5) and never need to walk more than about 2.2 m. `[assumed]`
 - Height sells itself only if the trainee looks down: the street below has motion (cars, a pedestrian with an umbrella) and sound placed down there.
 - Vertigo effect (from `scene.md`): while the trainee is on the plank and looks down past about 45 degrees, the street below slowly drops away and stretches (geometry below moves or scales; the camera's field of view never changes). Strength and speed are prototype settings; must be switchable off. `[test]`
-- The trainee's body: boots and lower legs under the head position, with simple procedural steps, so looking down shows feet on the plank. Hands from hand tracking, in wet work gloves or bare. `[test]`
+- The trainee's body: boots and lower legs under the head position, with simple procedural steps, so looking down shows feet on the plank. Hands from hand tracking, in wet work gloves or bare. `[test]` With the Touch controllers held, a work glove sits on each controller: a relaxed open hand while it holds nothing, closing to the fist round the grip as the grip button is squeezed and while that hand holds the harness (user request 2026-12-24, `ControllerHands`). `[decided]`
 - Plank reacts to the trainee: creak sounds per step, slight flex under the head position, more sway further out.
 
 ### 6.2 No way to win (Vision "Never")
