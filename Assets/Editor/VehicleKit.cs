@@ -679,7 +679,8 @@ public static class TreeKit
         }
         material.shader = shader;
         material.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(AtlasPath));
-        material.SetColor("_BaseColor", Color.white);
+        // Brighter than the scans: near-black crowns hid the light from above that their bent normals catch.
+        material.SetColor("_BaseColor", new Color(1.6f, 1.6f, 1.45f));
         material.SetFloat("_AlphaClip", 1f);
         material.SetFloat("_Cutoff", 0.5f);
         material.EnableKeyword("_ALPHATEST_ON");
