@@ -538,7 +538,7 @@ alone still never reaches it (0.45 m on the plank, 0.75 m at the corner).
 A head that enters the zone in a frame the stick moved it counts nothing until it leaves the zone again: from a hair
 past s = 0.15 beside the plank, `WalkLimits.ClampMove` lets the stick slide on along d = 0.75 into the zone.
 Update 2026-12-24 (review): `ClampMove` no longer lets it: beside the plank past the narrowing the stick goes sideways and
-back, not forward. The rule above stays as a second guard.
+back, not forward. The rule above stays as a second guard. Approved by the user on 2026-12-24.
 Closed actions get the state `Cancelled` (neither `Done` nor `Assisted`; no `Completed`). The clock freezes in the black
 (`CueTimeline.Freeze`) and jumps by table position to `black` (`CueTimeline.JumpTo`), so `cut` is skipped too. The voice
 track at 109.3 s still holds the tail of the last line (spoken to 109.64 s): after an early fall it stays silent until
