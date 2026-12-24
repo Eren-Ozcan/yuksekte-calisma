@@ -11,6 +11,7 @@
 #                  Logs/video/vertigo_<letter>_<name>.mp4, 1280x720, 30 fps, 14 s.
 #   film           the whole film as one video with its sound, from the current scene (FilmVideo test, then ffmpeg):
 #                  Logs/video/film.mp4, 1280x720, 30 fps, one eye, scripted look, nobody acting.
+#                  VIDEO_DIR=<Windows path> writes the frames and the film there instead of Logs/video.
 # Run from the repo root in Git Bash: Tools/pipeline.sh quick 13_,audit_05
 # Never while the project is open in the Unity editor (the project lock makes batch runs fail).
 set -u
@@ -44,14 +45,15 @@ if [ "$MODE" = mix ]; then
 fi
 
 if [ "$MODE" = film ]; then
+  V="${VIDEO_DIR:-$W/Logs/video}"
   timeout 5400 "$U" -batchmode -projectPath . -buildTarget Android -runTests -testPlatform PlayMode \
-    -testFilter FilmVideo -filmVideo -testResults "$W/Logs/FilmVideo_results.xml" -logFile Logs/FilmVideo.log
+    -testFilter FilmVideo -filmVideo -videoDir "$V" -testResults "$W/Logs/FilmVideo_results.xml" -logFile Logs/FilmVideo.log
   echo "[pipeline] film exit $?"
   grep -o 'total="[0-9]*" passed="[0-9]*" failed="[0-9]*"' Logs/FilmVideo_results.xml | head -1
   grep -h "\[FilmVideo\] wrote" Logs/FilmVideo.log
-  ffmpeg -y -loglevel error -framerate 30 -i Logs/video/film/f%05d.jpg -i Logs/video/film/audio.wav \
+  ffmpeg -y -loglevel error -framerate 30 -i "$V/film/f%05d.jpg" -i "$V/film/audio.wav" \
     -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -c:a aac -b:a 160k -shortest -movflags +faststart \
-    Logs/video/film.mp4 && echo "[pipeline] Logs/video/film.mp4"
+    "$V/film.mp4" && echo "[pipeline] $V/film.mp4"
   exit 0
 fi
 

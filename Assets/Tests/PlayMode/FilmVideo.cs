@@ -98,7 +98,11 @@ public class FilmVideo
         config.speakerMode = AudioSpeakerMode.Stereo;
         Assert.IsTrue(AudioSettings.Reset(config), "audio reset to 48 kHz stereo");
 
-        string folder = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Logs", "video", "film"));
+        // `-videoDir <dir>`: another disk for the 0.8 GB of frames.
+        var args = Environment.GetCommandLineArgs();
+        int at = Array.IndexOf(args, "-videoDir");
+        string videoDir = at >= 0 && at + 1 < args.Length ? args[at + 1] : Path.Combine(Application.dataPath, "..", "Logs", "video");
+        string folder = Path.GetFullPath(Path.Combine(videoDir, "film"));
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
         Directory.CreateDirectory(folder);
 
