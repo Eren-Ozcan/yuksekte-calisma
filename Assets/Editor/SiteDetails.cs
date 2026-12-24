@@ -444,7 +444,7 @@ public static class SiteDetails
     static void StreetFurniture(Layout layout, Transform parent, Transform street, System.Random rng)
     {
         float g = layout.Ground;
-        var iron = M("ManholeIron", new Color(0.16f, 0.16f, 0.17f), 0.35f);
+        var iron = M("ManholeIron", new Color(0.34f, 0.33f, 0.32f), 0.35f);   // was 0.16: read as black holes in the road
         var pole = M("PoleConcrete", new Color(0.6f, 0.6f, 0.58f));
         var wire = M("Wire", new Color(0.05f, 0.05f, 0.05f));
         var lamp = M("LampHead", new Color(0.55f, 0.57f, 0.6f), 0.4f);

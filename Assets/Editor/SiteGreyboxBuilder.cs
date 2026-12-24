@@ -3013,6 +3013,8 @@ public static class SiteGreyboxBuilder
     {
         if (name == "Ground") return 0.1f;   // 0.8 texels/m: coarse, but fine enough under the open frames
         if (name.StartsWith("GroundShades")) return 0f;   // painted shade, black: no light reaches it either way
+        // Manhole covers are 0.7 m: at the street's density they get one texel, dark from the road under them.
+        if (name.StartsWith("StreetIron")) return 1.5f;
         // Leaf cards (alpha clipped) are lit by light probes: a lightmap would bake each card as a solid square.
         if (name.StartsWith("Trees_TreesAtlas")) return 0f;
         for (var t = parent; t != null; t = t.parent)
