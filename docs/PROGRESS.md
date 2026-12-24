@@ -1525,3 +1525,24 @@ State when paused:
 - **Not verified:** the headset (the grip's feel, the open hand round the unseen controller). The open fingers are
   where the controller's ring would be; the controller is not drawn, so nothing shows through. Half way the fingers
   shorten a little (a straight blend, no in-between key).
+
+## 2026-12-24: waking in pyjamas, bare hands, whole cars (user feedback after the headset run)
+- **Waking:** in the bedroom the trainee wears pyjamas and has bare hands (`FeetStandIn.SitInBed`, `ControllerHands.Bare`),
+  shown on held controllers like the gloves: open, closing with the grip. Boots and hips are hidden, the legs lie along the
+  bed under the duvet. The next run starts in the work clothes again. `Tools/Blender/wake_outfit.py` makes the hands
+  (MPFB, CC0; 3,436 triangles each, blend shape "Open"), the skin texture and the pyjama palette (the jacket's own meshes,
+  recoloured). `prop_pillow.py` stands the trainee's pillow behind his back (he sat in the middle of it): run it again
+  whenever `partner_mpfb.py` rewrites the bed. Six more bedroom light probes, or the sleeves took the site's blue daylight.
+- **Cars:** the three old palette vans are out of the pool (`VehicleKit.Cars`; files kept). The far cars were torn (600
+  triangles), so `vehicle_lods.py` rebuilds all three levels from the original near meshes (before this change, in git):
+  near 2,700 triangles (was 4,072 to 4,801, wheels untouched), LOD1 1,100, and a new LOD2 of 350 for parked cars past 40 m
+  and the cross streets, a closed shell coloured from the near mesh. `Wheeled/` split again.
+- **Budget:** site 248,653 triangles of 250,000, bedroom 30,618 of 40,000.
+- **Tests:** new EditMode `WakeOutfitTests`; EditMode 449/449, PlayMode 77 total, 72 passed, 0 failed, 5 skipped (the
+  explicit probes).
+- **Not verified:** the headset (hands, pyjamas and cars were checked in snapshots only).
+- **Walking, measured, not changed (waiting for the user's choice):** the head moved over 0.6 s and stayed there. Sideways
+  the boots do not move up to 25 cm and the hips stay 21 cm behind for good; forward the same up to 20 cm (17 cm behind);
+  from 30 cm (sideways) and 25 cm (forward) they step under the head. Backward they step from 10 cm. This is the "half
+  step not noticed" and the "long neck". Lowering `walkLeanStand` and `walkStepThreshold` to 0.08 alone helps sideways from
+  15 cm but still leaves a 15 cm forward step unanswered.
