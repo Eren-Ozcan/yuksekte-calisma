@@ -40,6 +40,10 @@ public class GloveCuff : MonoBehaviour
     /// <summary>The glove models' blend shape of the relaxed open hand (weight 100: open, 0: the closed fist).</summary>
     public const string OpenShape = "Open";
 
+    [Tooltip("How much fatter the cuff is drawn: CuffThick for a glove, 1 for a bare hand's own wrist.")]
+    [SerializeField] float thick = CuffThick;
+    public float Thick { get => thick; set => thick = value; }
+
     Transform cuff;
     Transform watchMount;
     Pose watchRest;
@@ -54,9 +58,11 @@ public class GloveCuff : MonoBehaviour
     public static float Thickness(float z) => Mathf.Lerp(1f, CuffThick, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, ThickFrom, z)));
 
     /// <summary>A point of the glove model (glove space, rest) where the thickened cuff puts it: out from the glove's axis.</summary>
-    public static Vector3 Thicken(Vector3 p)
+    public static Vector3 Thicken(Vector3 p) => Thicken(p, CuffThick);
+
+    static Vector3 Thicken(Vector3 p, float thick)
     {
-        float k = Thickness(p.z);
+        float k = Mathf.LerpUnclamped(1f, Thickness(p.z), (thick - 1f) / (CuffThick - 1f));
         return new Vector3(p.x * k, p.y * k, p.z);
     }
 
@@ -140,7 +146,7 @@ public class GloveCuff : MonoBehaviour
             {
                 Vector3 onGlove = toGlove.MultiplyPoint3x4(vertices[v]);
                 float z = onGlove.z;
-                vertices[v] = fromGlove.MultiplyPoint3x4(Thicken(onGlove));
+                vertices[v] = fromGlove.MultiplyPoint3x4(Thicken(onGlove, thick));
                 // Eased at both ends: the curve starts gently at the wrist and runs straight into the sleeve.
                 float hand = 1f - CuffWeight(z);
                 weights[v] = new BoneWeight { boneIndex0 = 0, weight0 = hand, boneIndex1 = 1, weight1 = 1f - hand };
@@ -198,7 +204,7 @@ public class GloveCuff : MonoBehaviour
             {
                 t.SetParent(transform, true);
                 watchMount = t;
-                watchRest = new Pose(Thicken(t.localPosition), t.localRotation);
+                watchRest = new Pose(Thicken(t.localPosition, thick), t.localRotation);
             }
         }
         return cuff;

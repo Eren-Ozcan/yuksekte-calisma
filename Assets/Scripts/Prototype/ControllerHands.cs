@@ -4,7 +4,8 @@ using UnityEngine;
 /// Gloved hands on the Touch controllers (build contract slice 2, A4): the trainee holds the controllers the whole run,
 /// so with a controller tracked and no tracked hand on that side, a glove in a holding pose sits on the controller's
 /// anchor. A tracked hand wins: then the SDK's hand mesh (with the glove material, <see cref="HandGloves"/>) is the
-/// hand and this glove hides. The gloves show only during the dream (<see cref="Dressed"/>).
+/// hand and this glove hides. The gloves show only during the dream (<see cref="Dressed"/>); awake in the bedroom the
+/// hands are bare (<see cref="Bare"/>, user feedback 2026-12-24: on waking the hands and arms were missing).
 ///
 /// The same pose gives a <see cref="HandFrame"/> (<see cref="TryGetFrame"/>), so the palm beat, the watch, the look at
 /// the wrist and the hint arrows all read one hand: tuning <see cref="wristOffset"/> on the headset fixes them together.
@@ -42,6 +43,9 @@ public class ControllerHands : MonoBehaviour
     [Tooltip("The glove models, posed on the hand frame each frame: +z to the fingers, +y out of the back of the hand.")]
     [SerializeField] Transform leftGlove;
     [SerializeField] Transform rightGlove;
+    [Tooltip("The bare hands of the bedroom (Tools/Blender/wake_outfit.py), in the gloves' frame.")]
+    [SerializeField] Transform leftBare;
+    [SerializeField] Transform rightBare;
     [Tooltip("[test] The right wrist in the right anchor's space, metres (x mirrored for the left hand).")]
     [SerializeField] Vector3 wristOffset = new Vector3(0.02f, -0.015f, -0.08f);
     [Tooltip("[test] The right hand's turn on the grip about its wrist, Euler degrees in the anchor's space (mirrored for " +
@@ -56,13 +60,24 @@ public class ControllerHands : MonoBehaviour
     public Transform RightAnchor { get => rightAnchor; set => rightAnchor = value; }
     public Transform LeftGlove { get => leftGlove; set => leftGlove = value; }
     public Transform RightGlove { get => rightGlove; set => rightGlove = value; }
+    public Transform LeftBare { get => leftBare; set => leftBare = value; }
+    public Transform RightBare { get => rightBare; set => rightBare = value; }
     public Vector3 WristOffset { get => wristOffset; set => wristOffset = value; }
     public Vector3 GripRotation { get => gripRotation; set => gripRotation = value; }
     public float HandCloseTime { get => handCloseTime; set => handCloseTime = value; }
     public HarnessGrab Harness { get => harness; set => harness = value; }
 
+    enum Wear { Nothing, Gloves, Bare }
+    Wear wear;
+
     /// <summary>Gloves shown (the dream) or hidden. Set by the film. The hand frames are there either way.</summary>
-    public bool Dressed { get; set; }
+    public bool Dressed { get => wear == Wear.Gloves; set => wear = value ? Wear.Gloves : Wear.Nothing; }
+
+    /// <summary>Bare hands shown (awake in the bedroom), never together with the gloves. Set by the film.</summary>
+    public bool Bare { get => wear == Wear.Bare; set => wear = value ? Wear.Bare : Wear.Nothing; }
+
+    /// <summary>The hand model shown on this side while a controller is held: the glove, or the bare hand once awake.</summary>
+    public Transform HandModel(bool right) => Bare ? (right ? rightBare : leftBare) : (right ? rightGlove : leftGlove);
 
     /// <summary>
     /// The glove's SleeveEnd empty (gloves.py, both gloves): 0.078 m back from the wrist joint along the glove (-z), on its
@@ -97,7 +112,7 @@ public class ControllerHands : MonoBehaviour
         float angle = Quaternion.Angle(Quaternion.identity, turn);
         if (angle > CuffMostTurn) turn = Quaternion.Slerp(Quaternion.identity, turn, CuffMostTurn / angle);
         cuffTurn[i] = turn;
-        Transform g = right ? rightGlove : leftGlove;
+        Transform g = HandModel(right);
         if (g == null) return;
         var skin = g.GetComponent<GloveCuff>();
         if (skin == null) skin = g.gameObject.AddComponent<GloveCuff>();
@@ -156,6 +171,8 @@ public class ControllerHands : MonoBehaviour
     {
         Apply(false, leftGlove, default);
         Apply(false, rightGlove, default);
+        Apply(false, leftBare, default);
+        Apply(false, rightBare, default);
     }
 
     void LateUpdate() => Refresh(Time.deltaTime);
@@ -173,8 +190,10 @@ public class ControllerHands : MonoBehaviour
         bool right = TryGetFrame(true, out HandFrame rightFrame);
         Apply(Dressed && left, leftGlove, leftFrame);
         Apply(Dressed && right, rightGlove, rightFrame);
-        Ease(false, Dressed && left, deltaTime);
-        Ease(true, Dressed && right, deltaTime);
+        Apply(Bare && left, leftBare, leftFrame);
+        Apply(Bare && right, rightBare, rightFrame);
+        Ease(false, wear != Wear.Nothing && left, deltaTime);
+        Ease(true, wear != Wear.Nothing && right, deltaTime);
     }
 
     void Ease(bool right, bool shown, float deltaTime)
@@ -185,7 +204,7 @@ public class ControllerHands : MonoBehaviour
             ? Mathf.MoveTowards(open[i], target, Mathf.Max(0f, deltaTime) / handCloseTime)
             : target;
         if (!shown) return;
-        Transform g = right ? rightGlove : leftGlove;
+        Transform g = HandModel(right);
         if (g == null) return;
         // The blend shape is drawn by GloveCuff's skinned copy (Unity imports the glove as a plain mesh, whose
         // MeshRenderer does not apply blend shapes), so the copy is built as soon as the glove shows.
@@ -233,15 +252,15 @@ public class ControllerHands : MonoBehaviour
     }
 
     /// <summary>
-    /// The wrist the arm reaches during the dream, and the glove's (hand's) rotation there: on a held controller, or a
-    /// tracked hand (a tracked hand wins). False outside the dream and when no hand is there: then the arm hides with
-    /// the glove. Since 2026-12-19 the arm aims at the wrist and turns the cuff onto its forearm (SetCuff).
+    /// The wrist the arm reaches in the dream and awake in the bedroom, and the glove's (hand's) rotation there: on a held
+    /// controller, or a tracked hand (a tracked hand wins). False otherwise and when no hand is there: then the arm hides
+    /// with the hand. Since 2026-12-19 the arm aims at the wrist and turns the cuff onto its forearm (SetCuff).
     /// </summary>
     public bool TryGetWrist(bool right, out Vector3 wrist, out Quaternion glove)
     {
         wrist = default;
         glove = Quaternion.identity;
-        if (!Dressed) return false;
+        if (wear == Wear.Nothing) return false;
         if (!TryGetTrackedFrame(right, out HandFrame frame) && !TryGetFrame(right, out frame)) return false;
         wrist = frame.Wrist;
         glove = GloveRotation(frame);
@@ -249,9 +268,9 @@ public class ControllerHands : MonoBehaviour
     }
 
     /// <summary>
-    /// Where the arm on this side ends during the dream (slice 3, W2.3): the glove's SleeveEnd, SleeveEndBack behind the
-    /// wrist along the cuff (turned onto the forearm, SetCuff), on a held controller or a tracked hand. False outside the
-    /// dream and when no hand is there: then the arm hides with the glove.
+    /// Where the arm on this side ends (slice 3, W2.3): the glove's SleeveEnd, SleeveEndBack behind the
+    /// wrist along the cuff (turned onto the forearm, SetCuff), on a held controller or a tracked hand. False as
+    /// <see cref="TryGetWrist"/>: then the arm hides with the hand.
     /// </summary>
     public bool TryGetSleeveEnd(bool right, out Vector3 point) => TryGetSleeveEnd(right, out point, out _);
 

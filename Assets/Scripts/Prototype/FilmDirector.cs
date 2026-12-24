@@ -253,7 +253,7 @@ public class FilmDirector : MonoBehaviour
         if (plank != null) plank.ResetPlank();
         if (vertigo != null) { vertigo.ResetEffect(); vertigo.Active = false; }
         SetVoid(false);
-        if (feet != null) feet.Hidden = false;
+        if (feet != null) { feet.Hidden = false; feet.SitInBed(null); }
         if (effects != null) { effects.ResetEffects(); effects.SetRain(true); }
         StopBody();
         if (sounds != null) { sounds.StopAll(0f); sounds.ResetCues(); }
@@ -301,6 +301,7 @@ public class FilmDirector : MonoBehaviour
         if (watch != null) watch.Worn = true;
         if (gloves != null) gloves.Dressed = true;   // gloves for the dream only
         if (controllerGloves != null) controllerGloves.Dressed = true;
+        if (feet != null) feet.SitInBed(null);
         landedTime = float.NaN;
         ResetEarlyFall();
         Current = Phase.Running;
@@ -990,6 +991,9 @@ public class FilmDirector : MonoBehaviour
         {
             placement.PlaceHeadAt(bedSpot, bedSpot.position.y + settings.bedHeadAboveMattress);
         }
+        // Awake: pyjamas and bare hands instead of the work clothes (user feedback 2026-12-24), changed in the black.
+        if (feet != null) feet.SitInBed(bedSpot);
+        if (controllerGloves != null) controllerGloves.Bare = true;
         SpotLocal = placement.HeadLocal;
         dimmed = false;
         Current = Phase.Bedroom;

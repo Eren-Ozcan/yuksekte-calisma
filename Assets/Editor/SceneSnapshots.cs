@@ -294,7 +294,7 @@ public static class SceneSnapshots
     /// </summary>
     static void BodyViews()
     {
-        if (Only != null && System.Array.FindIndex(Only, o => "22_eye_".StartsWith(o) || o.StartsWith("22_")) < 0) return;
+        if (Only != null && System.Array.FindIndex(Only, o => "22_eye_".StartsWith(o) || o.StartsWith("22_") || o.StartsWith("23_")) < 0) return;
         var feet = Object.FindFirstObjectByType<FeetStandIn>(FindObjectsInactive.Include);
         var hands = Object.FindFirstObjectByType<ControllerHands>(FindObjectsInactive.Include);
         var watch = Object.FindFirstObjectByType<Wristwatch>(FindObjectsInactive.Include);
@@ -306,6 +306,8 @@ public static class SceneSnapshots
         var head = new SerializedObject(feet).FindProperty("head").objectReferenceValue as Transform;
         if (head == null) { Debug.LogWarning("[Snapshots] FeetStandIn has no head."); return; }
 
+        var rig = new SerializedObject(feet).FindProperty("rig").objectReferenceValue as Transform;
+
         // What is put back afterwards.
         var saved = new System.Collections.Generic.List<(Transform t, Vector3 p, Quaternion r, Vector3 s, bool on)>();
         void Keep(Transform root)
@@ -316,6 +318,7 @@ public static class SceneSnapshots
         Keep(feet.transform);
         Keep(hands.transform);
         Keep(watch.transform);
+        if (rig != null) saved.Add((rig, rig.localPosition, rig.localRotation, rig.localScale, rig.gameObject.activeSelf));
         foreach (var t in new[] { head, hands.LeftAnchor, hands.RightAnchor }) saved.Add((t, t.localPosition, t.localRotation, t.localScale, t.gameObject.activeSelf));
         try
         {
@@ -368,12 +371,37 @@ public static class SceneSnapshots
             Vector3 close = head.position + (at - head.position) * 0.55f;
             var camera = Quaternion.LookRotation(at - head.position);
             ShootSkinned("22_eye_watch_glance_close", close, camera);
+            // Awake, sitting up in bed: pyjamas and bare hands (user feedback 2026-12-24).
+            var bedSpot = GameObject.Find("BedSpot");
+            if (bedSpot != null && rig != null)
+            {
+                watch.Worn = false;
+                hands.Bare = true;
+                feet.SitInBed(bedSpot.transform);
+                // The bedroom placement: the head over the bed spot at sitting height, the rig's floor a standing height under it.
+                const float sitting = 0.75f;   // PrototypeSettings.bedHeadAboveMattress
+                level = bedSpot.transform.position + Vector3.up * sitting;
+                rig.SetPositionAndRotation(level + Vector3.down * EyeHeight, bedSpot.transform.rotation);
+                neck = level - new Vector3(0f, FeetStandIn.NeckToEyeUp, FeetStandIn.NeckToEyeForward);
+                Pose Lap(bool right) => new Pose(level + new Vector3(right ? 0.20f : -0.20f, -0.40f, 0.36f), Quaternion.Euler(15f, right ? -12f : 12f, right ? 55f : -55f));
+                foreach (float pitch in new[] { 20f, 45f, 70f })
+                {
+                    Stage(pitch, Lap(false), Lap(true));
+                    if (model != null) model.gameObject.SetActive(false);
+                    ShootSkinned($"23_wake_pitch{pitch:0}", head.position, head.rotation);
+                }
+                hands.GripOverride = _ => 1f;
+                Stage(45f, Lap(false), Lap(true));
+                if (model != null) model.gameObject.SetActive(false);
+                ShootSkinned("23_wake_pitch45_fist", head.position, head.rotation);
+            }
         }
         finally
         {
             hands.ControllerOverride = null;
             hands.GripOverride = null;
             hands.Dressed = false;
+            feet.SitInBed(null);
             watch.Worn = false;
             foreach (var (t, p, r, sc, on) in saved)
             {

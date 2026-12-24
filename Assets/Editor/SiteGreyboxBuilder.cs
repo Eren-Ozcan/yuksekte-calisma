@@ -331,6 +331,12 @@ public static class SiteGreyboxBuilder
         SetRef(feetComponent, "plank", plank.transform);
         // Walk mode steps (slice 3, W2.4) read the interaction model from the settings.
         SetRef(feetComponent, "settings", settings);
+        // Awake in the bedroom the torso and the sleeves are pyjamas (FeetStandIn.SitInBed).
+        if (GlovesKit.WakeAvailable)
+        {
+            SetRef(feetComponent, "pyjamas", GlovesKit.Pyjamas());
+            SetRef(feetComponent, "pyjamaTrousers", Mat("PyjamaTrousers", GlovesKit.PyjamaCloth, 0.04f));
+        }
         // The arms (slice 3, W2.3), posed by the body at the end of each frame.
         var armRig = feet.gameObject.AddComponent<ArmRig>();
         SetRef(armRig, "hands", controllerGloves);
@@ -1020,6 +1026,11 @@ public static class SiteGreyboxBuilder
             foreach (float y in new[] { 0.3f, 1.3f, 2.3f })
                 foreach (float z in new[] { -1.8f, 0f, 1.8f })
                     positions.Add(o + new Vector3(x, y, z));
+        // Around the trainee sitting against the headboard: the torso and the shoulders were behind the last row of probes
+        // and took the blue daylight of the site's (2026-12-24).
+        foreach (var local in new[] { new Vector3(0.4f, 0.85f, -0.92f), new Vector3(0.4f, 1.6f, -0.98f), new Vector3(0.85f, 1.1f, -0.95f),
+                                      new Vector3(-0.85f, 1.1f, -0.95f), new Vector3(0.4f, 0.95f, -0.3f), new Vector3(0.8f, 0.8f, -0.6f) })
+            positions.Add(o + new Vector3(0f, 0f, bedZ) + local);
         // Around the partner (lit by these probes): over her lap, at her head, beside her, between her and the trainee.
         // All in the open air, none inside the bed or her.
         Vector3 bedAt = o + new Vector3(0f, 0f, bedZ);
@@ -2047,6 +2058,27 @@ public static class SiteGreyboxBuilder
         }
         SetRef(hands, "leftGlove", Glove("LeftControllerGlove", false));
         SetRef(hands, "rightGlove", Glove("RightControllerGlove", true));
+        if (GlovesKit.WakeAvailable)
+        {
+            // The bare hands of the bedroom, in the same frame; their own wrist is not thickened like a glove's cuff.
+            Transform Bare(string name, string model)
+            {
+                var root = new GameObject(name).transform;
+                root.SetParent(go.transform, false);
+                GlovesKit.InstantiateBare(model, root);
+                root.gameObject.AddComponent<GloveCuff>().Thick = 1f;
+                foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    r.lightProbeUsage = LightProbeUsage.BlendProbes;
+                }
+                foreach (var t in root.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+                root.gameObject.SetActive(false);
+                return root;
+            }
+            SetRef(hands, "leftBare", Bare("LeftBareHand", "Hand_Left"));
+            SetRef(hands, "rightBare", Bare("RightBareHand", "Hand_Right"));
+        }
         SetRef(hands, "leftAnchor", FindChild(rig, "LeftHandAnchor"));
         SetRef(hands, "rightAnchor", FindChild(rig, "RightHandAnchor"));
         SetRef(hands, "leftHand", FindChild(rig, "OVRHandLeft").GetComponent<OVRHand>());
@@ -2097,6 +2129,8 @@ public static class SiteGreyboxBuilder
                 var pool = truck ? VehicleKit.Names(VehicleKit.Kind.BoxTruck) : VehicleKit.Cars();
                 string model = pool[(i * 7 + name.Length) % pool.Count];
                 var body = MovingVehicle(car, model, far: !detailed);
+                // The cross streets are 60 m and more away.
+                if (name.StartsWith("CrossStreet")) body.GetComponent<MeshFilter>().sharedMesh = VehicleKit.FarthestMesh(model);
                 CarShadow(car, body.GetComponent<MeshFilter>().sharedMesh.bounds);
                 carList.Add(car);
                 continue;
@@ -2752,7 +2786,7 @@ public static class SiteGreyboxBuilder
     /// A moving vehicle's renderers under its root: near ones with turning wheels when the model has a wheeled version
     /// (VehicleKit.Wheels: the body plus one child per axle, pivot on the axle, the same material, and a WheelSpin on
     /// the root), else one mesh. Far ones keep the single LOD1 mesh, mainly for cost: every far pooled car (main road,
-    /// side and cross streets) would add two renderers. They pass 15 m from the eye at the nearest (the side streets
+    /// side and cross streets; the cross streets use LOD2) would add two renderers. They pass 15 m from the eye at the nearest (the side streets
     /// beside the plank) and mostly 30 m and more; the v6 LOD1 rims are flat discs, the v7 ones show their painted
     /// spokes standing still (a 0.6 m wheel is about 2 degrees across at 15 m).
     /// </summary>

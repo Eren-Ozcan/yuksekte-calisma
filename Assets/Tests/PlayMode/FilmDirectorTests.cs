@@ -724,6 +724,7 @@ public class FilmDirectorTests
         director.HeadsetPutOn(3f);
         yield return RunUntil(Cue("wake") + 0.2f);
         Assert.AreEqual(FilmDirector.Phase.Bedroom, director.Current);
+        Assert.IsTrue(feet.InBed, "in pyjamas in the bed");
     }
 
     [UnityTest]

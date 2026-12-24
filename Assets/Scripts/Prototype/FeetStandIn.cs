@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -50,6 +51,9 @@ public class FeetStandIn : MonoBehaviour
     [Tooltip("Walk mode (VoiceWaits) and its step numbers (slice 3, W2.4). Without it the glide steps of FixedFilm.")]
     [SerializeField] PrototypeSettings settings;
     public PrototypeSettings Settings { get => settings; set => settings = value; }
+    [Tooltip("The torso's and the sleeves' material awake in the bedroom: the jacket's palette in pyjama cloth.")]
+    [SerializeField] Material pyjamas;
+    [SerializeField] Material pyjamaTrousers;
     /// <summary>The head (the eye camera) the body stands under.</summary>
     public Transform Head => head;
 
@@ -107,8 +111,42 @@ public class FeetStandIn : MonoBehaviour
         set
         {
             hidden = value;
-            foreach (var r in GetComponentsInChildren<Renderer>(true)) r.enabled = !value;
+            ShowParts();
         }
+    }
+
+    Transform bed;
+    readonly Dictionary<Renderer, Material> workClothes = new Dictionary<Renderer, Material>();
+    /// <summary>
+    /// Awake in the bedroom (user feedback 2026-12-24: the work clothes stayed on after waking): the torso and the sleeves
+    /// in pyjama cloth, no boots, and the legs along the mattress under the duvet from <paramref name="spot"/> (its position on
+    /// the mattress top under the head, +z to the foot of the bed). Null: the work clothes, standing. Set by the film.
+    /// </summary>
+    public void SitInBed(Transform spot)
+    {
+        // The skinned legs copy the straight legs' material when they are built: built first, in the work trousers.
+        Init();
+        BuildKnees();
+        bed = spot;
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+        {
+            Material worn = r.name.StartsWith("Leg") ? pyjamaTrousers : pyjamas;
+            if (worn == null || IsStandingPart(r)) continue;
+            if (!workClothes.ContainsKey(r)) workClothes[r] = r.sharedMaterial;
+            r.sharedMaterial = InBed ? worn : workClothes[r];
+        }
+        ShowParts();
+    }
+
+    /// <summary>Sitting in the bed, in pyjamas (<see cref="SitInBed"/>).</summary>
+    public bool InBed => bed != null;
+
+    /// <summary>The parts that do not show in bed: the boots, and the trouser seat with its belt.</summary>
+    static bool IsStandingPart(Renderer r) => r.name.StartsWith("Boot") || r.name == "Hips";
+
+    void ShowParts()
+    {
+        foreach (var r in GetComponentsInChildren<Renderer>(true)) r.enabled = !hidden && !(InBed && IsStandingPart(r));
     }
 
     /// <summary>0 standing, 1 stepping.</summary>
@@ -1225,7 +1263,8 @@ public class FeetStandIn : MonoBehaviour
     public void PoseLegs(float levelEyeHeight, float eyeHeight)
     {
         Init();
-        float hipY = HipHeight(levelEyeHeight);
+        // In bed the seat is on the mattress, whatever the trainee's height.
+        float hipY = InBed ? bed.position.y - transform.position.y : HipHeight(levelEyeHeight);
         poseHipY = hipY;
         // Crouching lowers the level eye too, so the torso still stays 0.30 m under it down to a 0.6 m crouch.
         poseTorsoScale = TorsoScale(levelEyeHeight, hipY);
@@ -1268,6 +1307,11 @@ public class FeetStandIn : MonoBehaviour
     {
         if (leg == null || boot == null) return;
         BuildKnees();
+        if (InBed)
+        {
+            LieLeg(foot, side);
+            return;
+        }
         // The hem sits behind the boot's centre along the boot's own heading: in walk mode a boot planted before a turn
         // keeps its yaw while the body turns (slice 3, W2.4). The step's heel pitch is left out (it is about the boot's
         // own x axis, so it does not change the heading on the ground); the glide steps have no yaw, as before.
@@ -1292,6 +1336,22 @@ public class FeetStandIn : MonoBehaviour
         var skinned = knees[foot];
         if (skinned != null)
             skinned.Pose(transform.TransformPoint(bottom), transform.TransformPoint(knee), transform.TransformPoint(top), transform.TransformDirection(heading));
+    }
+
+    /// <summary>
+    /// A leg in bed: along the bed from the hip, half sunk into the mattress so it stays under the 6 cm duvet, whichever
+    /// way the head and the chest turn.
+    /// </summary>
+    void LieLeg(int foot, float side)
+    {
+        Vector3 along = Flat(bed.forward, Vector3.forward);
+        Vector3 across = Vector3.Cross(Vector3.up, along);
+        Vector3 hip = transform.position + across * (side * HipJointX) - along * HipJointBack;
+        hip.y = bed.position.y - 0.015f;
+        Vector3 knee = hip + along * 0.42f + Vector3.down * 0.02f;
+        Vector3 hem = knee + along * 0.38f + Vector3.down * 0.05f;
+        kneeBend[foot] = Vector3.Angle(hem - knee, knee - hip);
+        if (knees[foot] != null) knees[foot].Pose(hem, knee, hip, Vector3.up);
     }
 
     /// <summary>

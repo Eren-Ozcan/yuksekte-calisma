@@ -544,6 +544,8 @@ public static class SiteDetails
     public const float ParkedCarStreetLimit = 20f;
     /// <summary>Parked cars inside this distance of the street under the plank use the full-detail body, metres.</summary>
     public const float ParkedCarFullDetailRadius = 12.5f;
+    /// <summary>Parked cars past this distance use the farthest version (VehicleKit.FarthestMesh), metres.</summary>
+    public const float ParkedCarFarRadius = 40f;
 
     static void ParkedCars(Layout layout, Transform parent, System.Random rng)
     {
@@ -584,8 +586,9 @@ public static class SiteDetails
                         int pick = Mathf.Abs(Mathf.FloorToInt(basePos.x * 7f + basePos.z * 3f)) % models.Count;
                         // Full detail near the plank street, the far version elsewhere.
                         // 12.5 m (audit 2026-12-09, was 18 m): beyond it the far body is indistinguishable from the slab.
-                        bool near = new Vector2(basePos.x, basePos.z - layout.Gap / 2f).magnitude < ParkedCarFullDetailRadius;
-                        var model = near ? VehicleKit.Mesh(models[pick]) : VehicleKit.FarMesh(models[pick]);
+                        float away = new Vector2(basePos.x, basePos.z - layout.Gap / 2f).magnitude;
+                        var model = away < ParkedCarFullDetailRadius ? VehicleKit.Mesh(models[pick])
+                            : away < ParkedCarFarRadius ? VehicleKit.FarMesh(models[pick]) : VehicleKit.FarthestMesh(models[pick]);
                         AddMesh(parent, "ParkedCars", VehicleKit.Material(models[pick]), model, Matrix4x4.TRS(basePos, rot, Vector3.one));
                         ParkedSpot(parent, basePos, rot, VehicleKit.Mesh(models[pick]).bounds);
                     }
