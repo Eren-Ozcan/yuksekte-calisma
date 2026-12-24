@@ -870,14 +870,16 @@ public static class SiteGreyboxBuilder
             var wallRight = new GameObject("WallRight");
             wallRight.transform.SetParent(root, false);
             wallRight.transform.position = o;
-            wallRight.AddComponent<MeshFilter>().sharedMesh = WallWithOpening(w / 2f, w / 2f + WindowWall, -d / 2f, d / 2f + FrontWall, -0.1f, height + 0.1f, zLo, zHi, yLo, yHi);
+            wallRight.AddComponent<MeshFilter>().sharedMesh = WallWithOpening(w / 2f, w / 2f + WindowWall, -d / 2f - 0.08f, d / 2f + FrontWall, -0.1f, height + 0.1f, zLo, zHi, yLo, yHi);
             wallRight.AddComponent<MeshRenderer>().sharedMaterial = wall;
             ConfigureStatic(wallRight, wallRight.name, root);
         }
-        // Front wall with the door opening to the hallway.
+        // Front wall with the door opening to the hallway. Its ends run into the side walls: where they only touched, the
+        // corner beside the chair showed as a bright vertical line in the lightmap (2026-12-24).
+        const float inWall = 0.08f;
         float frontZ = d / 2f + FrontWall / 2f;
-        Box("WallFrontLeft", root, o + new Vector3((-w / 2f + DoorLeftX) / 2f, height / 2f, frontZ), new Vector3(DoorLeftX + w / 2f, height + 0.2f, FrontWall), wall);
-        Box("WallFrontRight", root, o + new Vector3((w / 2f + DoorRightX) / 2f, height / 2f, frontZ), new Vector3(w / 2f - DoorRightX, height + 0.2f, FrontWall), wall);
+        Box("WallFrontLeft", root, o + new Vector3((-w / 2f - inWall + DoorLeftX) / 2f, height / 2f, frontZ), new Vector3(DoorLeftX + w / 2f + inWall, height + 0.2f, FrontWall), wall);
+        Box("WallFrontRight", root, o + new Vector3((w / 2f + inWall + DoorRightX) / 2f, height / 2f, frontZ), new Vector3(w / 2f + inWall - DoorRightX, height + 0.2f, FrontWall), wall);
         Box("WallFrontLintel", root, o + new Vector3((DoorLeftX + DoorRightX) / 2f, (height + 0.1f + DoorHeight) / 2f, frontZ), new Vector3(DoorRightX - DoorLeftX, height + 0.1f - DoorHeight, FrontWall), wall);
         // Door frame in the opening, turned so its +z (the side the leaf swings to) faces into the room; the leaf hangs
         // on the left jamb and stands ajar into the room.
