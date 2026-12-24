@@ -77,6 +77,13 @@ PALETTE = {
     "rust_dark": ((0.17, 0.09, 0.06), 0.30),
     "tarp_blue": ((0.10, 0.27, 0.56), 0.45),    # polyethylene "branda", wet
     "concrete": ((0.42, 0.42, 0.40), 0.15),
+    # The work clothes on the bedroom chair (2026-12-24): the jacket the trainee wears in the dream (gloves_v8.py), a
+    # step lighter, since the room is dim and the clothes must read from the bed.
+    "work_jacket": ((0.33, 0.345, 0.29), 0.08),
+    "work_jacket_dark": ((0.23, 0.24, 0.205), 0.08),
+    "work_hivis": ((0.66, 0.70, 0.22), 0.15),
+    "work_reflective": ((0.66, 0.67, 0.66), 0.35),
+    "work_trousers": ((0.20, 0.24, 0.34), 0.08),
 }
 NAMES = list(PALETTE.keys())
 assert len(NAMES) <= COLS * ROWS
@@ -431,7 +438,7 @@ def helmet_shell_v2(b, sides=18):
     in plan; a 5 cm front peak drooping a little, a narrow brim with an upturned rain lip round the rest; a raised
     centre ridge; inside a 5 mm thick shell, a dark headband and two grey suspension straps crossing under the crown.
     Built upright with the brim at z = 0, peak at -Y.
-    v1 (helmet_shell) stays for the bedroom chair.
+    v1 (helmet_shell) is no longer used by the bedroom chair (2026-12-24).
     """
     A, B, C, n = 0.100, 0.128, 0.122, 2.4
 
@@ -1315,25 +1322,28 @@ def blue_tarp():
 
 # ---------------------------------------------------------------- bedroom
 
-def chair_mesh(b, sh=0.46, sd=0.40, sw=0.42):
+def chair_mesh(b, sh=0.46, sd=0.40, sw=0.42, bevel=0.0):
     """Plain wooden kitchen chair: four square legs (the back ones run up into the backrest), seat, side and front
     stretchers, a top rail and a middle rail. Front is -Y."""
+    def bar(centre, size):
+        b.box(centre, size, "chair_wood", bevel=bevel)
     for x in (-sw / 2 + 0.02, sw / 2 - 0.02):
-        b.box((x, -sd / 2 + 0.02, sh / 2 - 0.0125), (0.035, 0.035, sh - 0.025), "chair_wood")
-        b.box((x, sd / 2 - 0.02, 0.45), (0.035, 0.035, 0.90), "chair_wood")
-        b.box((x, 0, 0.16), (0.02, sd - 0.04, 0.025), "chair_wood")
-    b.box((0, 0, sh - 0.0125), (sw, sd, 0.025), "chair_wood")
-    b.box((0, -sd / 2 + 0.02, 0.16), (sw - 0.04, 0.02, 0.025), "chair_wood")
-    b.box((0, sd / 2 - 0.02, 0.855), (sw - 0.02, 0.03, 0.08), "chair_wood")
-    b.box((0, sd / 2 - 0.02, 0.64), (sw - 0.04, 0.022, 0.05), "chair_wood")
+        bar((x, -sd / 2 + 0.02, sh / 2 - 0.0125), (0.035, 0.035, sh - 0.025))
+        bar((x, sd / 2 - 0.02, 0.45), (0.035, 0.035, 0.90))
+        bar((x, 0, 0.16), (0.02, sd - 0.04, 0.025))
+    bar((0, 0, sh - 0.0125), (sw, sd, 0.025))
+    bar((0, -sd / 2 + 0.02, 0.16), (sw - 0.04, 0.02, 0.025))
+    bar((0, sd / 2 - 0.02, 0.855), (sw - 0.02, 0.03, 0.08))
+    bar((0, sd / 2 - 0.02, 0.64), (sw - 0.04, 0.022, 0.05))
 
 
 def chair_with_clothes():
     """
-    Plain wooden kitchen chair (seat at 46 cm) with a navy work jacket draped over the backrest (shoulders on the top
-    rail, sleeves hanging down the sides, a grey reflective band round the back and the cuffs), dark work trousers
-    folded once lengthwise and laid over the seat front edge, and the white work helmet on the trousers on the seat.
+    Plain wooden kitchen chair (seat at 46 cm) with the work jacket of the dream hung over the backrest (shoulders on the
+    top rail, open at the front, collar standing, sleeves down the sides, hi-vis tape round the body and the sleeves),
+    work trousers folded once lengthwise and laid over the seat's front edge, and the white work helmet on them.
     Jacket and trousers are cloth simulations against the chair. Front is -Y. Origin: on the floor under the seat.
+    v2 (2026-12-24): v1 was reduced to 340 + 200 triangles in near-black cloth and read as a flat black cut-out.
     """
     sh, sd = 0.46, 0.40
     cb = Builder()
@@ -1343,40 +1353,49 @@ def chair_with_clothes():
     fb.box((0, 0, -0.01), (3, 3, 0.02), "wood")
     floor = fb.to_object("FloorCollider")
     yb = sd / 2 - 0.02
-    # Jacket laid flat (body 0.48 wide, open front 0.42 and back 0.80 from the shoulder line, sleeves 0.56 long and
-    # 0.15 wide), dropped onto the backrest with the shoulder line over the top rail.
+    cell = 0.025
+
+    # Jacket laid flat (0.5 wide; front 0.40 and back 0.625 from the shoulder line; sleeves 0.55 long, 0.15 wide), then
+    # dropped onto the backrest with the shoulder line over the top rail.
     def jkeep(x, y):
-        if abs(x) <= 0.24:
-            # The front hangs on the seat side (zipped), the collar at the shoulder line.
-            return True
-        # Straight sleeves along the shoulder line (an angled cut staircases on the grid).
-        return abs(x) <= 0.82 and -0.075 <= y <= 0.075
+        if abs(x) <= 0.25:
+            # Open at the front (zip undone): the two fronts part from the collar down.
+            return y > -0.05 or abs(x) > cell
+        return abs(x) <= 0.80 and -0.075 <= y <= 0.075
+
+    def band(d):
+        """5 cm tape: a 2.5 cm reflective stripe with a hi-vis stripe either side."""
+        if 0.0 <= d < cell or 2 * cell <= d < 3 * cell:
+            return "work_hivis"
+        return "work_reflective" if cell <= d < 2 * cell else None
 
     def jpart(x, y):
-        return "jacket"
+        if abs(x) > 0.25:
+            return band(abs(x) - 0.60) or ("work_jacket_dark" if abs(x) > 0.775 else "work_jacket")
+        if y > 0.60 or y < -0.375:
+            return "work_jacket_dark"
+        return band(y - 0.40) or band(-y - 0.225) or "work_jacket"
 
     # Hung a little off-centre and turned, with one side dropped first, so it does not settle symmetrically.
-    turn = math.radians(9)
+    turn = math.radians(5)
 
     def jplace(x, y):
         xr, yr = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
-        return (xr + 0.03, yb + yr, 0.93 + 0.05 * max(0.0, -x) + 0.01 * math.sin(x * 11 + y * 7))
+        return (xr + 0.012, yb + yr, 0.93 + 0.05 * max(0.0, -x) + 0.01 * math.sin(x * 11 + y * 7))
 
-    jacket = cloth_grid("JacketSim", 0.025, (-0.82, 0.82), (-0.42, 0.80), jkeep, jpart, jplace)
-    simulate(jacket, 130, colliders=(collider, floor), mass=0.4, bending=0.15, self_collide=True)
-    decimate_to(jacket, 340)
-    push_out(jacket, collider, 0.014)
+    jacket = cloth_grid("JacketSim", cell, (-0.80, 0.80), (-0.40, 0.625), jkeep, jpart, jplace)
+    simulate(jacket, 150, colliders=(collider, floor), mass=0.4, bending=0.6, self_collide=True)
+    push_out(jacket, collider, 0.012)
+    top = max((jacket.matrix_world @ v.co).z for v in jacket.data.vertices if abs(v.co.x) < 0.06)
+
     # Trousers folded once across the waist and laid over the seat: the seat part (pinned flat) and two legs, 18 cm at
     # the thigh narrowing to 15 cm at the hem, hanging over the front edge.
     def tpin(x, y):
         return 1.0 if y > -0.11 else 0.0
 
     def tkeep(x, y):
-        # The legs part from 2 cm past the seat edge; the gap widens towards the hems.
-        t = max(0.0, (-0.22 - y) / 0.58)
-        if y < -0.22 and abs(x) < 0.012 + 0.035 * t:
-            return False
-        return abs(x) < 0.19 - 0.03 * t
+        # The legs part from 2 cm past the seat edge (tplace narrows them: cut to a slant, the grid left stepped edges).
+        return y > -0.22 or abs(x) > 0.0125
 
     def tplace(x, y):
         # On the seat: the fold at the back rolled up into a soft 2 cm hump, and a pressed crease ridge down the
@@ -1384,22 +1403,34 @@ def chair_with_clothes():
         z = sh + 0.012
         z += 0.02 * max(0.0, min(1.0, (y - 0.02) / 0.06))
         z += 0.007 * max(0.0, 1.0 - abs(abs(x) - 0.10) / 0.025)
-        spread = math.copysign(0.05 * max(0.0, (-0.22 - y) / 0.58), x)
-        return (x - 0.02 + spread, y, z)
+        t = max(0.0, (-0.22 - y) / 0.58)
+        if y < -0.215 and abs(x) > 0.001:
+            x = math.copysign(0.10 + 0.045 * t + (abs(x) - 0.10) * (1.0 - 0.2 * t), x)
+        return (x - 0.02, y, z)
 
-    trousers = cloth_grid("TrousersSim", 0.0125, (-0.19, 0.19), (-0.80, 0.10), tkeep,
-                          lambda x, y: "trousers", tplace, pin=tpin)
+    trousers = cloth_grid("TrousersSim", 0.0125, (-0.19, 0.19), (-0.60, 0.10), tkeep,
+                          lambda x, y: "work_trousers", tplace, pin=tpin)
     simulate(trousers, 110, colliders=(collider, floor), pinned=True, mass=0.4, bending=0.4)
-    decimate_to(trousers, 200)
+    decimate_to(trousers, 900)
     push_out(trousers, collider, 0.006)
     b = Builder()
-    chair_mesh(b)
+    chair_mesh(b, bevel=0.004)
     cloth_into(b, jacket)
     cloth_into(b, trousers)
+    # The collar: a stand-up band round the neck opening, open at the front, leaning out a little at the top.
+    grid = []
+    for h, k in ((-0.030, 0.98), (0.000, 0.94), (0.026, 1.0)):
+        row = []
+        for i in range(13):
+            t = math.radians(-60 + i * 25)        # from the front right round the back to the front left
+            back = max(0.0, math.sin(t))
+            row.append((0.012 + 0.078 * k * math.cos(t), yb + 0.050 * k * math.sin(t), top + h * (0.6 + 0.4 * back)))
+        grid.append(row)
+    b.sheet(grid, lambda i, j: "work_jacket_dark" if i == 0 else "work_jacket")
     # Helmet on the folded trousers, peak forward and a little turned.
     m = b.mark()
-    helmet_shell(b, sides=12)
-    b.transform(m, Matrix.Translation((0.0, -0.02, sh + 0.016)) @ rot("Z", 20))
+    helmet_shell_v2(b)
+    b.transform(m, Matrix.Translation((0.0, -0.01, sh + 0.034)) @ rot("Z", 20) @ rot("X", -5))
     for o in (collider, floor):
         bpy.data.objects.remove(o)
     return b.to_object("BedroomChair_WithClothes", smooth_angle=60)
@@ -1541,7 +1572,23 @@ def shot(cam, loc, look, lens, path, res=(1800, 1000)):
     print("[Props] Sheet:", path)
 
 
+def chair_only():
+    """--only chair: the palette and the bedroom chair alone, with preview shots; the other props stay as they are."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    palette = write_palette()
+    chair = chair_with_clothes()
+    export(chair)
+    mat, _ = preview_material(palette)
+    chair.data.materials.append(mat)
+    cam, _ = stage("wood")
+    for tag, at in (("front", (0.9, -1.25, 1.2)), ("bed", (-0.6, -2.6, 1.3)), ("back", (-0.9, 1.3, 1.3)), ("left", (-1.5, -0.1, 1.0))):
+        shot(cam, at, (0.0, 0.0, 0.55), 40, os.path.join(PREVIEW, f"{SHEET}_chair_{tag}.png"), res=(900, 900))
+
+
 def main():
+    if "--only" in ARGS and ARGS[ARGS.index("--only") + 1] == "chair":
+        chair_only()
+        return
     bpy.ops.wm.read_factory_settings(use_empty=True)
     palette = write_palette()
     site = [rebar_starters(True), rebar_starters(False), column_stub(), plastic_sheet(), helmet_on_side(), mixer(),
