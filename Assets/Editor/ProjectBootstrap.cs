@@ -77,6 +77,11 @@ public static class ProjectBootstrap
 
     public static void BuildAndroid() => Build(BuildPath);
 
+    /// <summary>
+    /// The unattended device test's build: the same app with <see cref="DeviceAutoRun"/> compiled in, to its own file.
+    /// Never the one to hand out.
+    /// </summary>
+    public static void BuildAndroidAutoRun() => Build("Builds/WorkingAtHeight-autorun.apk", "WAH_AUTORUN");
 
     /// <summary>
     /// The path for a player: as given, or the same file name under the folder after -buildDir on the command line
