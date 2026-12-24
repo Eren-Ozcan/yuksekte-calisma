@@ -452,8 +452,17 @@ public class Slice3EyeProbe
 
     // ---------------------------------------------------------------- pictures and the log
 
+    bool warm;
+
     void Shoot(string name)
     {
+        // The first render in an editor run draws some materials before their shaders are ready (a white yard, a black
+        // rectangle under a car): thrown away, like the snapshots' 00_warmup_discard.
+        if (!warm)
+        {
+            warm = true;
+            Shoot("00_warmup_discard");
+        }
         var rt = new RenderTexture(1280, 960, 24);
         var previous = eyeCamera.targetTexture;
         float fov = eyeCamera.fieldOfView;
