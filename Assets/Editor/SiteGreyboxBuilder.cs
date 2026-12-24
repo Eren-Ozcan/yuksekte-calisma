@@ -66,6 +66,8 @@ public static class SiteGreyboxBuilder
         GlovesKit.Begin();
         PeopleKit.Begin();
         carShadow = null;
+        groundShade = null;
+        buildingShade = null;
         TreeKit.Begin();
         sideStreetCentres.Clear();
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -2674,6 +2676,35 @@ public static class SiteGreyboxBuilder
 
     /// <summary>A Blender vehicle at its parent's origin, facing the parent's +z; moving, so lit by light probes.</summary>
     static Material carShadow;
+    static Material groundShade;
+    static Material buildingShade;
+
+    /// <summary>Soft shade around a building's foot: a rounded rectangle, dark up to 80 % of the way out.</summary>
+    internal static Material BuildingShadeMaterial()
+    {
+        if (buildingShade != null) return buildingShade;
+        var texture = EffectTexture("BuildingShade", 64, 64, false, (u, v) =>
+        {
+            float dx = Mathf.Abs(u - 0.5f) * 2f, dy = Mathf.Abs(v - 0.5f) * 2f;
+            float r = Mathf.Pow(Mathf.Pow(dx, 8f) + Mathf.Pow(dy, 8f), 0.125f);
+            return new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.78f, 1f, r)));
+        });
+        buildingShade = EffectMaterial("BuildingShade", texture, new Color(0f, 0f, 0f, 0.6f), false, "WorkingAtHeight/Simple Lit Vertigo");
+        return buildingShade;
+    }
+
+    /// <summary>Soft round shade for things that stand on the ground (trees, parked cars, lorries), see GroundShade.</summary>
+    internal static Material GroundShadeMaterial()
+    {
+        if (groundShade != null) return groundShade;
+        var texture = EffectTexture("GroundShade", 64, 64, false, (u, v) =>
+        {
+            float d = new Vector2(u * 2f - 1f, v * 2f - 1f).magnitude;
+            return new Color(1f, 1f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f - d)));
+        });
+        groundShade = EffectMaterial("GroundShade", texture, new Color(0f, 0f, 0f, 0.85f), false, "WorkingAtHeight/Simple Lit Vertigo");
+        return groundShade;
+    }
 
     /// <summary>
     /// A soft dark patch under a moving car (audit 2026-12-09: the traffic floated on the wet street; baked light has
@@ -2981,6 +3012,7 @@ public static class SiteGreyboxBuilder
     static float LightmapScale(string name, Transform parent)
     {
         if (name == "Ground") return 0.1f;   // 0.8 texels/m: coarse, but fine enough under the open frames
+        if (name.StartsWith("GroundShades")) return 0f;   // painted shade, black: no light reaches it either way
         // Leaf cards (alpha clipped) are lit by light probes: a lightmap would bake each card as a solid square.
         if (name.StartsWith("Trees_TreesAtlas")) return 0f;
         for (var t = parent; t != null; t = t.parent)

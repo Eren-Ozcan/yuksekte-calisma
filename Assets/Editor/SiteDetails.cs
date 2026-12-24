@@ -600,12 +600,42 @@ public static class SiteDetails
     }
 
     /// <summary>
+    /// A soft dark patch on the ground: the contact shade the coarse street lightmap is too low for. All in one mesh.
+    /// Overcast light: a patch around the foot, no cast shadow with a direction.
+    /// </summary>
+    static void GroundShade(Transform parent, Vector3 centre, Quaternion rot, float width, float length)
+    {
+        AddMesh(parent, "GroundShades", SiteGreyboxBuilder.GroundShadeMaterial(), ShadeQuad(), Matrix4x4.TRS(centre, rot, new Vector3(width, 1f, length)));
+    }
+
+    /// <summary>Shade around a factory hall's foot, 3 m out on every side; the hall itself hides the middle.</summary>
+    static void BuildingShade(Transform parent, Bounds b, float ground)
+    {
+        AddMesh(parent, "GroundShades", SiteGreyboxBuilder.BuildingShadeMaterial(), ShadeQuad(),
+            Matrix4x4.TRS(new Vector3(b.center.x, ground + 0.04f, b.center.z), Quaternion.identity, new Vector3(b.size.x + 6f, 1f, b.size.z + 6f)));
+    }
+
+    static Mesh shadeQuad;
+
+    static Mesh ShadeQuad()
+    {
+        if (shadeQuad != null) return shadeQuad;
+        shadeQuad = new Mesh { name = "ShadeQuad" };
+        shadeQuad.SetVertices(new List<Vector3> { new Vector3(-0.5f, 0f, -0.5f), new Vector3(-0.5f, 0f, 0.5f), new Vector3(0.5f, 0f, 0.5f), new Vector3(0.5f, 0f, -0.5f) });
+        shadeQuad.SetNormals(new List<Vector3> { Vector3.up, Vector3.up, Vector3.up, Vector3.up });
+        shadeQuad.SetUVs(0, new List<Vector2> { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) });
+        shadeQuad.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
+        return shadeQuad;
+    }
+
+    /// <summary>
     /// The parked cars are merged into one mesh, so each also leaves an empty marker with its footprint (position =
     /// the full-detail model's bounds centre, rotation, scale = its size), for the check that no traffic lane runs
     /// through a parked car.
     /// </summary>
     static void ParkedSpot(Transform parent, Vector3 basePos, Quaternion rot, Bounds bounds)
     {
+        GroundShade(parent, basePos + Vector3.up * 0.075f, rot, bounds.size.x * 1.7f, bounds.size.z * 1.35f);
         var spots = parent.Find("ParkedCarSpots");
         if (spots == null)
         {
@@ -650,6 +680,7 @@ public static class SiteDetails
             if (kit)
             {
                 float scale = hgt / 12.5f + 0.1f;
+                GroundShade(parent, b + Vector3.up * 0.03f, Quaternion.identity, 5f * scale, 5f * scale);
                 AddMesh(parent, "Trees", TreeKit.Material(), TreeKit.Mesh("Poplar"),
                     Matrix4x4.TRS(b, Quaternion.Euler(0f, x * 37f, 0f), new Vector3(scale, scale, scale)));
                 continue;
@@ -670,6 +701,7 @@ public static class SiteDetails
             if (mouth) continue;
             float scale = 0.85f + (float)rng.NextDouble() * 0.3f;
             var model = TreeKit.StreetTrees[k++ % TreeKit.StreetTrees.Length];
+            GroundShade(parent, new Vector3(x, g + 0.18f, zc), Quaternion.identity, 5f * scale, 5f * scale);
             AddMesh(parent, "Trees", TreeKit.Material(), TreeKit.Mesh(model),
                 Matrix4x4.TRS(new Vector3(x, g + 0.15f, zc), Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), Vector3.one * scale));
         }
@@ -1229,11 +1261,16 @@ public static class SiteDetails
         AddBox(osb, "YardFence", officeGlass, new Vector3(gateTo + 1.5f, g + 1.7f, fz + 0.78f), new Vector3(2f, 0.9f, 0.04f));
         AddBox(osb, "YardFence", trimBlue, new Vector3(gateTo + 1.5f, g + 2.7f, fz + 2f), new Vector3(2.8f, 0.2f, 2.8f));
 
+        foreach (var hall in Halls) BuildingShade(osb, hall.Bounds, g);
+        BuildingShade(osb, new Bounds(new Vector3(14f, g + 9f, 84f), new Vector3(46f, 18f, 28f)), g);   // the lit factory
+        GroundShade(osb, new Vector3(-42f, g + 0.05f, 62f), Quaternion.identity, 6f, 6f);                // the water tower
+
         // Two lorries parked in the yard.
         foreach (var (x, z) in new[] { (4f, 52f), (24f, 50f) })
         {
             var rot = Quaternion.Euler(0f, 90f, 0f);
             var p = new Vector3(x, g, z);
+            GroundShade(osb, p + rot * new Vector3(0f, 0.05f, 0f), rot, 5.4f, 21f);
             AddBox(osb, "YardLorries", trailer, p + rot * new Vector3(0f, 2.3f, -1.5f), new Vector3(2.5f, 3.2f, 13.6f), rot);
             AddBox(osb, "YardLorries", cab, p + rot * new Vector3(0f, 1.75f, 6.6f), new Vector3(2.45f, 2.7f, 2.3f), rot);
             for (float wz = -6f; wz <= 7f; wz += 2.6f)
