@@ -1,3 +1,4 @@
+# After writing the bed, run prop_pillow.py (the trainee's pillow stands behind his back).
 # Builds the trainee's partner for the bedroom wake-up (DESIGN 6.4, 14 `wake`): a woman of about 35 in loungewear,
 # sitting up in her half of the bed with her legs stretched out under the duvet (v3), turned to the trainee and
 # looking at his lower face and chest (v2: not his eyes). One static, posed mesh; it stays in place until the end of the film, so it can be lit like the
