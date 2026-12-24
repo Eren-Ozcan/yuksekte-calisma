@@ -139,7 +139,7 @@ public class FilmDirector : MonoBehaviour
     string savedFadeText = "";
     bool gritScheduled;
     bool dimmed;
-    float pausedAt;
+    float headsetOffAt, focusLostAt;
     // The longest the headset was off or the app out of focus within the current pause.
     float longestAway;
     float pausedTimeScale = 1f;
@@ -991,11 +991,11 @@ public class FilmDirector : MonoBehaviour
     /// <summary>Headset taken off: pause everything and mute (4, 11.7).</summary>
     public void HeadsetRemoved() => Interrupt(PauseReason.Headset);
     /// <summary>Headset back on: resume within the window, otherwise return to Idle.</summary>
-    public void HeadsetPutOn() => HeadsetPutOn(Time.realtimeSinceStartup - pausedAt);
+    public void HeadsetPutOn() => HeadsetPutOn(Time.realtimeSinceStartup - headsetOffAt);
     public void HeadsetPutOn(float secondsOff) => Uninterrupt(PauseReason.Headset, secondsOff);
     /// <summary>System menu or boundary warning: the same as the headset coming off (11.7).</summary>
     public void FocusLost() => Interrupt(PauseReason.Focus);
-    public void FocusAcquired() => Uninterrupt(PauseReason.Focus, Time.realtimeSinceStartup - pausedAt);
+    public void FocusAcquired() => Uninterrupt(PauseReason.Focus, Time.realtimeSinceStartup - focusLostAt);
     /// <summary>Head tracking lost: black with "Takip kayboldu", paused until it returns; never re-placed (11.7).</summary>
     public void TrackingLost() => Interrupt(PauseReason.Tracking);
     public void TrackingAcquired() => Uninterrupt(PauseReason.Tracking, 0f);
@@ -1204,6 +1204,9 @@ public class FilmDirector : MonoBehaviour
     void Interrupt(PauseReason reason)
     {
         if (Current == Phase.Idle || (PauseReasons & reason) != 0) return;
+        // Each reason's own start: a menu opened after a long tracking loss has not been open that long.
+        if (reason == PauseReason.Headset) headsetOffAt = Time.realtimeSinceStartup;
+        if (reason == PauseReason.Focus) focusLostAt = Time.realtimeSinceStartup;
         bool first = PauseReasons == PauseReason.None;
         PauseReasons |= reason;
         if (reason != PauseReason.TrackingOrigin) pauseWasAway = true;
@@ -1222,7 +1225,6 @@ public class FilmDirector : MonoBehaviour
             savedFadeText = fader.FilmText;
             fader.Set(1f);
             Paused = true;
-            pausedAt = Time.realtimeSinceStartup;
             longestAway = 0f;
             pausedTimeScale = Time.timeScale;
             timeline.Pause();
