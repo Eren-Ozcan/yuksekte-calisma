@@ -180,6 +180,8 @@ public class FilmDirector : MonoBehaviour
     // Frames left of the hold after an away pause; whether the pause in progress had an away reason.
     int poseHold;
     bool pauseWasAway;
+    // The first frame after such a pause: a head already in the early fall's zone then did not step there.
+    bool backFromAway;
     bool recalibrating;
     int recalibrateFrames, recalibrateSteady, recalibrateEvents;
     Vector3 recalibrateFromLocal, recalibrateLastLocal;
@@ -890,6 +892,7 @@ public class FilmDirector : MonoBehaviour
         EarlyFallLineAt = float.NaN;
         earlyFallDwell = 0f;
         earlyFallByStick = false;
+        backFromAway = false;
         lastWalk = placement != null ? placement.Walk : Vector3.zero;
         earlyFallPending = false;
         earlyFallClock = 0f;
@@ -908,13 +911,17 @@ public class FilmDirector : MonoBehaviour
         Vector3 walkNow = placement.Walk;
         bool stickMoved = (walkNow - lastWalk).sqrMagnitude > 1e-12f;
         lastWalk = walkNow;
+        bool back = backFromAway;
+        backFromAway = false;
         if (!EarlyFallArmed || !InEarlyFallZone(settings, placement.HeadS, placement.HeadD))
         {
             earlyFallDwell = 0f;
             earlyFallByStick = false;
             return;
         }
-        if (earlyFallDwell <= 0f && stickMoved) earlyFallByStick = true;
+        // The same for a head that comes back from a pause already in the zone (the headset put on again beside the line):
+        // it never stepped off.
+        if (earlyFallDwell <= 0f && (stickMoved || back)) earlyFallByStick = true;
         if (earlyFallByStick)
         {
             earlyFallDwell = 0f;
@@ -1243,6 +1250,7 @@ public class FilmDirector : MonoBehaviour
         if (PauseReasons != PauseReason.None) return;
         // Back from the headset, the menu or tracking: the pose history keeps its poses from before for a while.
         poseHold = pauseWasAway ? PoseHoldAfterAway : 0;
+        backFromAway = pauseWasAway;
         pauseWasAway = false;
         Paused = false;
         Time.timeScale = pausedTimeScale;

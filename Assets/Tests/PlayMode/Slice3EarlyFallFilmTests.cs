@@ -491,4 +491,24 @@ public class Slice3EarlyFallFilmTests
         Vector3 wrist = palm - new Vector3(0f, -0.015f, 0.04675f);
         return HandFrame.From(wrist, wrist + new Vector3(-0.035f, 0f, 0.09f), wrist + new Vector3(0.035f, 0f, 0.08f), true);
     }
+
+    // Review 2026-12-24.
+    [UnityTest]
+    public IEnumerator HeadsetPutBackOnBesideTheLine_NoEarlyFall_UntilTheHeadHasBeenBackAndStepsOff()
+    {
+        yield return Load(4f);
+        timeline.Narration = null;
+        director.StartRun();
+        yield return ToTheHoldOf("step_on");
+        yield return HeadAt(0.6f, 0f, 0.5f);
+        director.HeadsetRemoved();
+        PutHead(0.6f, 0.9f);
+        yield return null;
+        director.HeadsetPutOn(10f);
+        yield return HeadAt(0.6f, 0.9f, 2f);
+        Assert.IsFalse(director.EarlyFell, "it never stepped off: the headset was put on there");
+        yield return HeadAt(0.6f, 0f, 0.5f);
+        yield return HeadAt(0.6f, 0.9f, 1f);
+        Assert.IsTrue(director.EarlyFell, "back on the line and then a real step off: the fall");
+    }
 }
