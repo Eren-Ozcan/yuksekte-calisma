@@ -731,7 +731,8 @@ public class FilmAudio : MonoBehaviour
     {
         if (rainHeavyLoop == null) return;
         StartLoop(rainHeavyLoop, bedLevel * 0.8f, 2f);
-        timeline.Schedule(6f, () => rainHeavyLoop.Fade(bedLevel * 0.15f, 4f));
+        // Retarget, not Fade: the `voices` duck comes in between, and `one_more` brought the swell's level back.
+        timeline.Schedule(6f, () => Retarget(rainHeavyLoop, bedLevel * 0.15f, 4f));
     }
 
     float SlabTrim => onSlab ? openingTrim : 1f;

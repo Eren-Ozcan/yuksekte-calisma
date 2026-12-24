@@ -965,4 +965,29 @@ public class FilmDirectorTests
         yield return RunUntil(timeline.Time + settings.resumeFadeTime * 1.5f);
         Assert.Less(fader.Level, 0.01f, "clear after the second pause");
     }
+
+    [UnityTest]
+    public IEnumerator HeavyRain_AfterTheVoicesDuck_ComesBackToItsLowBed_NotToTheSwell()
+    {
+        yield return WaitForRun();
+        yield return RunUntil(Cue("cant_stop") + 3f);
+        float light = LoopVolume("RainLight"), heavy = LoopVolume("RainHeavy");
+        Assert.Greater(light, 0f, "test: the rain bed plays");
+        // The swell's level is 0.8 of the bed, the level it falls back to 0.15.
+        Assert.Less(heavy, 0.3f * BedLevel(), "the heavy rain stays low under the sway");
+    }
+
+    float LoopVolume(string name)
+    {
+        foreach (var source in filmAudio.GetComponentsInChildren<AudioSource>(true))
+            if (source.name == name) return source.volume;
+        Assert.Fail($"no loop {name}");
+        return 0f;
+    }
+
+    float BedLevel()
+    {
+        var f = typeof(FilmAudio).GetField("bedLevel", BindingFlags.NonPublic | BindingFlags.Instance);
+        return (float)f.GetValue(filmAudio);
+    }
 }
