@@ -31,7 +31,7 @@ public static class SiteLighting
         settings.lightmapMaxSize = 2048;
         settings.lightmapCompression = LightmapCompression.NormalQuality;
         settings.ao = true;
-        settings.aoMaxDistance = 1.5f;
+        settings.aoMaxDistance = 2.5f;
         settings.aoExponentIndirect = 1f;
         settings.aoExponentDirect = 0f;
         settings.directSampleCount = 32;
