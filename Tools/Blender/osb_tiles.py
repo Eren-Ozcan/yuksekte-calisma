@@ -1,5 +1,6 @@
 # Renders the OSB hall wall tile of the Working at Height scene from a real 3D wall, with Cycles.
 # Run: blender -b --factory-startup --python Tools/Blender/osb_tiles.py -- <project root>
+# Add --reuse to keep the last renders (Logs/blender/osb_*.exr) and only redo the weathering.
 # Output: Assets/Materials/Site/Generated/Osb_<colour>.png (768 x 1152: a 12 m wide, 18 m tall wall section) and
 # Logs/blender/osb_tiles_preview.png.
 #
@@ -170,7 +171,8 @@ def render(name, colour):
     scene.camera = cam
     exr = os.path.join(PREVIEW, f"osb_{name}.exr")
     scene.render.filepath = exr
-    bpy.ops.render.render(write_still=True)
+    if "--reuse" not in sys.argv or not os.path.exists(exr):
+        bpy.ops.render.render(write_still=True)
 
     img = bpy.data.images.load(exr)
     px = np.array(img.pixels[:], dtype=np.float32).reshape(RY, RX, 4)
@@ -180,6 +182,7 @@ def render(name, colour):
     scale = float(np.mean(lin(colour)) / max(1e-4, px[y0:y1, x0:x1, :3].mean()))
     rgb = np.clip(px[..., :3] * scale, 0, 1)
     srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - 0.055)
+    srgb = weather(srgb, list(COLOURS).index(name) + 11)
     out = np.concatenate([srgb, np.ones((RY, RX, 1), np.float32)], axis=2)
     tile = bpy.data.images.new(f"Osb_{name}", RX, RY, alpha=True, float_buffer=False)
     tile.pixels.foreach_set(out.ravel())
@@ -189,6 +192,35 @@ def render(name, colour):
     tile.save()
     print(f"[osb] {name}: exposure {scale:.3f} -> {path}")
     return out
+
+
+def weather(srgb, seed):
+    """Years of rain on the clean render: splash dirt over the plinth, run-off streaks under the window ribbon and from
+    the eaves, faint blotches. Multiplied in, so ribs and doors keep their shading; it wraps in x like the tile."""
+    rng = np.random.default_rng(seed)
+    x = np.arange(RX) / RX
+    z = (np.arange(RY) + 0.5) / RY * TH
+
+    def wave(terms, lowest, highest):
+        out = np.zeros(RX)
+        for _ in range(terms):
+            out += np.sin(2 * math.pi * (rng.integers(lowest, highest) * x + rng.random()))
+        return 0.5 + 0.5 * out / terms
+
+    dirt = np.zeros((RY, RX))
+    dirt += np.exp(-z / 1.1)[:, None] * (0.30 + 0.35 * wave(6, 2, 24))[None, :]
+    for top, count, longest in ((8.0, 40, 6.5), (TH, 46, 9.9)):
+        for _ in range(count):
+            centre, width = rng.random(), rng.uniform(0.006, 0.030)
+            length, strength = rng.uniform(0.35 * longest, longest), rng.uniform(0.08, 0.30)
+            across = np.abs((x - centre + 0.5) % 1.0 - 0.5) / width
+            down = (top - z) / length
+            fade = np.where((down >= 0) & (down < 1), (1 - down) ** 1.3, 0.0)
+            dirt += strength * fade[:, None] * np.exp(-across**2 * 2)[None, :]
+    dirt += 0.12 * wave(5, 1, 5)[None, :] * (0.5 + 0.5 * np.sin(z * 0.9 + 1.0))[:, None]
+    dirt = np.clip(dirt, 0, 0.65)[..., None]
+    tint = np.array([0.40, 0.40, 0.36], np.float32)
+    return (srgb * (1 - dirt) + srgb * tint * dirt).astype(np.float32)
 
 
 def main():
