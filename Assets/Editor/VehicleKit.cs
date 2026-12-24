@@ -41,20 +41,22 @@ public static class VehicleKit
         return list;
     }
 
-    /// <summary>The cars used for street traffic and parking: hatchbacks, sedans, vans and the taxi.</summary>
+    /// <summary>The cars used for street traffic and parking: hatchbacks, sedans and the taxi. The
+    /// vans are the old palette models and looked broken beside them (user feedback 2026-12-24): their files stay, unused.</summary>
     public static List<string> Cars()
     {
         var list = new List<string>();
         list.AddRange(Names(Kind.Hatchback));
         list.AddRange(Names(Kind.Sedan));
-        list.AddRange(Names(Kind.Van));
         list.AddRange(Names(Kind.Taxi));
         return list;
     }
 
     public static Mesh Mesh(string name) => models.Mesh(name);
-    /// <summary>The far version (about 15 % of the triangles), for parked rows, side streets and the main road.</summary>
+    /// <summary>The far version (1,100 triangles against 2,700: Tools/Blender/vehicle_lods.py), for parked rows, side streets and the main road.</summary>
     public static Mesh FarMesh(string name) => File.Exists($"{Folder}/LOD1/{name}.fbx") ? models.Mesh("LOD1/" + name) : models.Mesh(name);
+    /// <summary>The closed shell of 350 triangles for cars 40 m and more away (vehicle_lods.py, loft).</summary>
+    public static Mesh FarthestMesh(string name) => File.Exists($"{Folder}/LOD2/{name}.fbx") ? models.Mesh("LOD2/" + name) : FarMesh(name);
     /// <summary>The palette vehicles' shared material (hatchbacks, vans, box trucks).</summary>
     public static Material Material()
     {
@@ -370,8 +372,25 @@ public static class GlovesKit
 
     public static bool Available => SiteLook.Textured && File.Exists(PalettePath)
                                     && File.Exists(Folder + "/Glove_Left.fbx") && File.Exists(Folder + "/Glove_Right.fbx");
+    // Awake in the bedroom (Tools/Blender/wake_outfit.py): bare hands in the gloves' frame on their own skin texture, and
+    // the jacket's palette in pyjama cloth for the same torso and sleeves.
+    static readonly PaletteModels bare = new PaletteModels(Folder, Folder + "/HandSkin.png", "Assets/Materials/Site/HandSkin.mat", "HandSkin", 0.15f,
+        atlas: true, androidMaxSize: 512);
+    static readonly PaletteModels pyjamas = new PaletteModels(Folder, Folder + "/PyjamasPalette.png", "Assets/Materials/Site/PyjamasPalette.mat",
+        "PyjamasPalette", 0.1f);
+    public static bool WakeAvailable => Available && File.Exists(Folder + "/PyjamasPalette.png") && File.Exists(Folder + "/HandSkin.png")
+                                        && File.Exists(Folder + "/Hand_Left.fbx") && File.Exists(Folder + "/Hand_Right.fbx");
+    /// <summary>wake_outfit.py CLOTH: the trousers match the palette.</summary>
+    public static readonly Color PyjamaCloth = new Color(0.60f, 0.75f, 0.97f);
+    public static Material Pyjamas() => pyjamas.Material();
+    public static GameObject InstantiateBare(string name, Transform parent) => bare.Instantiate(name, parent);
     public static bool WatchAvailable => ScenePropKit.Available && File.Exists(Folder + "/Wristwatch_Worn.fbx");
-    public static void Begin() => models.Begin();
+    public static void Begin()
+    {
+        models.Begin();
+        bare.Begin();
+        pyjamas.Begin();
+    }
     public static Material Material() => models.Material();
     /// <summary>A copy of a glove with its empties, on the gloves' palette.</summary>
     public static GameObject Instantiate(string name, Transform parent) => models.Instantiate(name, parent);
