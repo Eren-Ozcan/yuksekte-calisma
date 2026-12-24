@@ -806,7 +806,8 @@ public class HarnessGrab : MonoBehaviour
     /// <summary>Let go: back to the pallets when near them, else a fall.</summary>
     void Release(PrototypeSettings c)
     {
-        if (holder >= 0) mustLift[holder] = false;
+        // Another input of the same hand still down must not take it straight back.
+        if (holder >= 0) mustLift[holder] = now[holder] != 0;
         holder = -1;
         holdMask = 0;
         if (DistanceToPalletTop(GripPosition) <= c.harnessReturnDistance + Slack)

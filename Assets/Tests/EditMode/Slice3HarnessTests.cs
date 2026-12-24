@@ -709,6 +709,28 @@ public class Slice3HarnessTests
         LetGoRight();
         Frame();
     }
+
+    [Test]
+    public void LettingGoOfTheInputThatTookIt_WithTheOtherStillDown_DoesNotTakeItStraightBack()
+    {
+        PlayClockOnly(Cue("harness") + 0.5f);
+        RightHandAt(AboveTheHarness(0.05f), Quaternion.identity);
+        PressRight(false, true);
+        Frame();
+        Assert.IsTrue(grab.Held, "test setup: taken with the grip");
+        PressRight(true, true);
+        RunFor(0.1f);
+        PressRight(true, false);
+        Frame();
+        Assert.IsFalse(grab.Held, "the grip let go");
+        RunFor(1f);
+        Assert.IsFalse(grab.Held, "the index trigger still down does not take it back");
+        LetGoRight();
+        Frame();
+        PressRight();
+        Frame();
+        Assert.IsTrue(grab.Held, "a fresh press does");
+    }
 }
 
 /// <summary>The W3 wiring in the built Site scene (read only, nothing saved).</summary>
