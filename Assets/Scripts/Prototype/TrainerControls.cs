@@ -83,7 +83,9 @@ public class TrainerControls : MonoBehaviour
                 s.vertigoVariant = PrototypeSettings.NextVertigo(s.vertigoVariant);
                 ShowSettings();
             }
-            if (startNow) director.StartRun();
+            // Not with the headset off: a trigger squeezed while the controllers are handed over would start the film
+            // with nobody in it (review 2026-12-24).
+            if (startNow && (director.UserPresent == null || director.UserPresent())) director.StartRun();
         }
 
         if (noticeLeft > 0f)

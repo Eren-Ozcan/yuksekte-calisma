@@ -934,4 +934,17 @@ public class Slice2WalkTests
         Assert.AreEqual(0f, FilmDirector.LiftAfterOriginChange(settings, true, 1.15f, 1.15f), 1e-4f, "seated, a recentre: nothing changes");
         Assert.AreEqual(1.15f - 0.1f, FilmDirector.LiftAfterOriginChange(settings, true, 0.1f, 1.15f), 1e-4f, "seated, the origin at eye level: the eye stays");
     }
+
+    [Test]
+    public void ATriggerInIdle_WithTheHeadsetOff_DoesNotStartTheRun()
+    {
+        var trainer = Make<TrainerControls>("Trainer");
+        trainer.Director = director;
+        director.UserPresent = () => false;
+        trainer.Tick(Dt, false, false, false, true);
+        Assert.AreEqual(FilmDirector.Phase.Idle, director.Current, "nobody wears the headset");
+        director.UserPresent = () => true;
+        trainer.Tick(Dt, false, false, false, true);
+        Assert.AreEqual(FilmDirector.Phase.Running, director.Current, "worn: it starts");
+    }
 }
