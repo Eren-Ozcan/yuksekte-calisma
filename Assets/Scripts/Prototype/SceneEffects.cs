@@ -316,6 +316,8 @@ public class SceneEffects : MonoBehaviour
     public void ResetEffects()
     {
         flashTime = -1f;
+        // A gust cut short by the reset would leave the rain leaning into the next run.
+        if (gustTime >= 0f && rain != null) LeanRain(0f);
         gustTime = -1f;
         Flash = 0f;
         Shader.SetGlobalFloat(FlashId, 0f);
@@ -327,6 +329,14 @@ public class SceneEffects : MonoBehaviour
         gritTime = -1f;
         if (grit != null) foreach (var g in grit) g.gameObject.SetActive(false);
         SetFallStreaks(null);
+    }
+
+    /// <summary>The rain's slant, 0 as built to 1 at the gust's peak.</summary>
+    void LeanRain(float lean)
+    {
+        var velocity = rain.velocityOverLifetime;
+        velocity.x = new ParticleSystem.MinMaxCurve(-0.2f + 2.5f * lean, 0.2f + 3f * lean);
+        velocity.z = new ParticleSystem.MinMaxCurve(0.6f + 1.5f * lean, 1f + 2f * lean);
     }
 
     void Update() => Step(Time.deltaTime);
@@ -356,9 +366,7 @@ public class SceneEffects : MonoBehaviour
         {
             gustTime += dt;
             float lean = Mathf.Sin(Mathf.PI * Mathf.Clamp01(gustTime / 1.5f));
-            var velocity = rain.velocityOverLifetime;
-            velocity.x = new ParticleSystem.MinMaxCurve(-0.2f + 2.5f * lean, 0.2f + 3f * lean);
-            velocity.z = new ParticleSystem.MinMaxCurve(0.6f + 1.5f * lean, 1f + 2f * lean);
+            LeanRain(lean);
             if (gustTime > 1.5f) gustTime = -1f;
         }
 
