@@ -1215,7 +1215,10 @@ public class FilmDirector : MonoBehaviour
             // there, so on resume it continues into the bedroom (11.7).
             if (Current == Phase.Falling) EnterBlack();
             else placement.SnapToEnd();
-            savedFadeLevel = fader.FilmLevel;
+            // The fade's target, not the level it happens to be at: a second pause during the resume fade (the floor set
+            // from the menu: the event comes 0.10-0.19 s after focus is back) or during the eyes opening kept the view
+            // almost black for the rest of the site (review 2026-12-24).
+            savedFadeLevel = fader.FilmTarget;
             savedFadeText = fader.FilmText;
             fader.Set(1f);
             Paused = true;

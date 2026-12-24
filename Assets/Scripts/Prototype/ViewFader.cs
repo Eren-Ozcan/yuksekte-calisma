@@ -22,6 +22,8 @@ public class ViewFader : MonoBehaviour
 
     /// <summary>Film fade level, 0 clear to 1 black.</summary>
     public float FilmLevel => level;
+    /// <summary>Where the film's fade is going: the running fade's target, else the level it stands at.</summary>
+    public float FilmTarget => animating ? to : level;
     /// <summary>What the trainee sees: the darker of the two channels.</summary>
     public float Level => Mathf.Max(level, dim);
     public string ShownText { get; private set; } = "";

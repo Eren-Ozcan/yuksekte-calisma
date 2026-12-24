@@ -937,4 +937,32 @@ public class FilmDirectorTests
         Assert.AreEqual(1f, bedroom.MorningLevel, 1e-4f, "warm morning light at `nightmare`");
         Assert.Greater(sounds.Count(SoundCues.Sound.CalmHeartbeat), 1, "calm heartbeat in the bedroom");
     }
+
+    // ---- Review 2026-12-24 ----
+
+    [UnityTest]
+    public IEnumerator ASecondPauseDuringTheResumeFade_OrTheEyesOpening_StillEndsClear()
+    {
+        yield return WaitForRun();
+        // In the eyes' opening at the start.
+        yield return RunUntil(0.4f);
+        Assert.Greater(fader.FilmLevel, 0.2f, "test: the eyes are still opening");
+        director.HeadsetRemoved();
+        yield return null;
+        director.HeadsetPutOn(2f);
+        yield return RunUntil(timeline.Time + settings.resumeFadeTime * 1.5f);
+        Assert.Less(fader.Level, 0.01f, "clear after a pause in the eyes' opening");
+
+        // The headset run of 2026-12-20: the menu closes, the fade in starts, and the origin event comes 0.1 s later.
+        yield return RunUntil(10f);
+        director.FocusLost();
+        yield return null;
+        director.FocusAcquired();
+        yield return RunUntil(timeline.Time + 0.15f);
+        Assert.Greater(fader.FilmLevel, 0.5f, "test: the resume fade has just begun");
+        director.TrackingOriginChanged();
+        yield return WaitForRecalibration();
+        yield return RunUntil(timeline.Time + settings.resumeFadeTime * 1.5f);
+        Assert.Less(fader.Level, 0.01f, "clear after the second pause");
+    }
 }
