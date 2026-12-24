@@ -52,8 +52,11 @@ public struct HandFrame
         var indexId = openXr ? OVRSkeleton.BoneId.XRHand_IndexProximal : OVRSkeleton.BoneId.Hand_Index1;
         var littleId = openXr ? OVRSkeleton.BoneId.XRHand_LittleProximal : OVRSkeleton.BoneId.Hand_Pinky1;
         Transform wrist = null, index = null, little = null;
-        foreach (var bone in skeleton.Bones)
+        // Indexed: a foreach over the IList allocates its enumerator, several times a frame.
+        var bones = skeleton.Bones;
+        for (int i = 0; i < bones.Count; i++)
         {
+            var bone = bones[i];
             if (bone == null || bone.Transform == null) continue;
             if (bone.Id == wristId) wrist = bone.Transform;
             else if (bone.Id == indexId) index = bone.Transform;
