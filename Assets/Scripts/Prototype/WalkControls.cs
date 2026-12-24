@@ -430,7 +430,7 @@ public class WalkControls : MonoBehaviour
         float t = length > 1e-6f ? Vector2.Dot(headSD - a, ab / length) : 0f;
         float beyondEnd = Mathf.Max(0f, Mathf.Max(-t, t - length));
         if (beyondEnd <= 0f) return WallOpacity(cfg, perp);
-        float near = Mathf.Sqrt(Mathf.Max(0f, perp) * Mathf.Max(0f, perp) + beyondEnd * beyondEnd);
+        float near = Mathf.Sqrt(perp * perp + beyondEnd * beyondEnd);
         return WallOpacity(cfg, near);
     }
 

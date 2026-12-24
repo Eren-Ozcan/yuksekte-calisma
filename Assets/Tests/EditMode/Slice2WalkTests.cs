@@ -916,4 +916,15 @@ public class Slice2WalkTests
         Assert.AreEqual(1.70f - 3.4f, FilmDirector.LiftAfterOriginChange(s, true, 3.4f, 1.70f), 1e-4f, "walk, origin far below: the eye stays");
         Assert.AreEqual(1.65f - 0.1f, FilmDirector.LiftAfterOriginChange(s, true, 0.1f, 0.2f), 1e-4f, "walk, no standing eye before either: the standing eye");
     }
+
+    // ---- Review 2026-12-24 ----
+
+    [Test]
+    public void ThePlanksSideWall_BesideTheSlabsCorner_CountsTheRealDistanceToItsEnd()
+    {
+        Vector2 a = new Vector2(NarrowFrom, SidePlank), b = new Vector2(6f, SidePlank), inward = new Vector2(0f, -1f);
+        Assert.AreEqual(0f, WalkControls.WallOpacity(settings, new Vector2(0.10f, 0.75f), a, b, inward), 1e-4f, "0.3 m from the wall's end");
+        Assert.Greater(WalkControls.WallOpacity(settings, new Vector2(0.12f, 0.45f), a, b, inward), 0.2f, "0.03 m from it: shown");
+        Assert.AreEqual(WallOpacityPast, WalkControls.WallOpacity(settings, new Vector2(1f, 0.75f), a, b, inward), About, "past its line beside it: past it");
+    }
 }
