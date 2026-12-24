@@ -111,7 +111,7 @@ public class PalmRain : MonoBehaviour
         else
         {
             if (controllerHands != null) Splash(glove);
-            if (haptics != null) haptics.Pulse(0.25f, 0.03f);
+            if (haptics != null) haptics.Pulse(0.25f, 0.03f, OVRInput.Controller.RTouch);
         }
     }
 

@@ -14,11 +14,14 @@ public class ControllerHaptics : MonoBehaviour
     const float Refresh = 0.5f;
     const OVRInput.Controller Hands = OVRInput.Controller.LTouch | OVRInput.Controller.RTouch;
 
+    static readonly OVRInput.Controller[] EachHand = { OVRInput.Controller.LTouch, OVRInput.Controller.RTouch };
+
     [SerializeField] PrototypeSettings settings;
 
     float rumble;
     float pulseAmplitude;
     float pulseLeft;
+    OVRInput.Controller pulseHands = Hands;
     float sent = -1f;
     float sinceSent;
 
@@ -33,11 +36,17 @@ public class ControllerHaptics : MonoBehaviour
 
     public void SetRumble(float amplitude) => rumble = Mathf.Clamp01(amplitude);
 
-    public void Pulse(float amplitude, float seconds)
+    /// <summary>A short pulse on both controllers, or only on the given one (a drop on the right palm).</summary>
+    public void Pulse(float amplitude, float seconds, OVRInput.Controller hands = Hands)
     {
+        // A pulse on one hand never cuts short one still running on both.
+        pulseHands = pulseLeft > 0f ? pulseHands | hands : hands;
         pulseAmplitude = Mathf.Clamp01(amplitude);
         pulseLeft = Mathf.Max(pulseLeft, seconds);
     }
+
+    /// <summary>What one controller gets now, 0-1 (0 while paused): the rumble, and the pulse if it is on this hand.</summary>
+    public float AmplitudeOn(OVRInput.Controller hand) => (pulseHands & hand) != 0 ? Amplitude : Time.timeScale <= 0f ? 0f : rumble;
 
     public void StopAll()
     {
@@ -65,6 +74,10 @@ public class ControllerHaptics : MonoBehaviour
         sinceSent = 0f;
         if (!ControllerHeld && amplitude > 0f) return;
         float frequency = amplitude > 0f && settings != null ? settings.rumbleFrequency : 0f;
-        OVRInput.SetControllerVibration(frequency, amplitude, Hands);
+        foreach (var hand in EachHand)
+        {
+            float own = amplitude > 0f ? AmplitudeOn(hand) : 0f;
+            OVRInput.SetControllerVibration(own > 0f ? frequency : 0f, own, hand);
+        }
     }
 }

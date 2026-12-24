@@ -1220,4 +1220,23 @@ public class FilmLogicTests
         Assert.IsTrue(gull.gameObject.activeSelf);
         Assert.AreEqual(perch, gull.transform.position, "back on the edge at Idle");
     }
+
+    [Test]
+    public void Haptics_ADropOnTheRightPalm_BuzzesOnlyTheRight_AndNeverCutsAPulseOnBothShort()
+    {
+        const OVRInput.Controller left = OVRInput.Controller.LTouch, right = OVRInput.Controller.RTouch;
+        var haptics = Make<ControllerHaptics>();
+        haptics.Settings = settings;
+        haptics.Pulse(0.25f, 0.03f, right);
+        Assert.AreEqual(0.25f, haptics.AmplitudeOn(right), 1e-5f);
+        Assert.AreEqual(0f, haptics.AmplitudeOn(left), 1e-5f, "the left hand feels nothing");
+        haptics.Step(0.05f);
+        haptics.SetRumble(0.1f);
+        haptics.Pulse(0.6f, 0.12f);
+        haptics.Pulse(0.6f, 0.03f, right);
+        Assert.AreEqual(0.6f, haptics.AmplitudeOn(left), 1e-5f, "a slip on both goes on");
+        haptics.Step(0.2f);
+        Assert.AreEqual(0.1f, haptics.AmplitudeOn(left), 1e-5f, "the rumble is on both");
+        Assert.AreEqual(0.1f, haptics.AmplitudeOn(right), 1e-5f);
+    }
 }
