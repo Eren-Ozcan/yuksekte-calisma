@@ -848,7 +848,7 @@ public static class SiteDetails
         float zk = Mathf.Lerp(b.min.z + 1.5f, b.max.z - 1.5f, (float)local.NextDouble());
         // Full figures near the plank street, the reduced ones farther along.
         System.Func<string, float, float, Mesh> mesh = (name, x, z) =>
-            new Vector2(x, z - layout.Gap / 2f).magnitude < 20f ? PeopleKit.Mesh(name) : PeopleKit.FarMesh(name);
+            new Vector2(x, z - layout.Gap / 2f).magnitude < 15f ? PeopleKit.Mesh(name) : PeopleKit.FarMesh(name);
         AddMesh(parent, "People", material, mesh("Shopkeeper", faceX, zk),
             Matrix4x4.TRS(new Vector3(faceX + side * 0.45f, y, zk), Quaternion.LookRotation(new Vector3(side, 0f, 0f)), Vector3.one));
         int others = 1 + local.Next(2);
