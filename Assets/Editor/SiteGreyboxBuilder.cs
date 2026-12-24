@@ -1443,6 +1443,13 @@ public static class SiteGreyboxBuilder
         material.shader = shader;
         material.SetTexture("_BaseMap", texture);
         material.SetColor("_BaseColor", color);
+        // Lit shaders default to premultiplied alpha, and the fog colour is then added at full strength even where the
+        // texture is clear: shade patches glowed in the voices fog (2026-12-24).
+        if (material.HasProperty("_BlendModePreserveSpecular"))
+        {
+            material.SetFloat("_BlendModePreserveSpecular", 0f);
+            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+        }
         material.SetFloat("_Surface", 1f);
         material.SetFloat("_Blend", additive ? 2f : 0f);
         material.SetFloat("_SrcBlend", (float)(additive ? BlendMode.One : BlendMode.SrcAlpha));
