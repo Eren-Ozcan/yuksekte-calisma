@@ -9,7 +9,8 @@ using UnityEngine;
 ///   DollyZoom, None), any of the four triggers (index or hand trigger, either hand) = start now (slice 2, A1: the
 ///   trainee starts the run). Each change shows the current pair on the Idle text for 4 s.
 /// - While the voice waits for an action: both index triggers held together for settings.trainerEscapeHold (2 s)
-///   complete it as assisted and the film goes on (slice 2, A2). Once per wait; let go to arm it again.
+///   complete it as assisted and the film goes on (slice 2, A2). Once per wait; let go to arm it again. With only one
+///   controller connected: both triggers of that one.
 /// The desktop preview has its own keys (<see cref="DesktopPreview"/>); this does nothing without an OVRManager.
 /// </summary>
 public class TrainerControls : MonoBehaviour
@@ -43,7 +44,21 @@ public class TrainerControls : MonoBehaviour
             OVRInput.GetDown(OVRInput.RawButton.LThumbstick, Touch) || OVRInput.GetDown(OVRInput.RawButton.RThumbstick, Touch),
             OVRInput.GetDown(OVRInput.RawButton.LIndexTrigger, Touch) || OVRInput.GetDown(OVRInput.RawButton.RIndexTrigger, Touch)
             || OVRInput.GetDown(OVRInput.RawButton.LHandTrigger, Touch) || OVRInput.GetDown(OVRInput.RawButton.RHandTrigger, Touch),
-            OVRInput.Get(OVRInput.RawButton.LIndexTrigger, Touch) && OVRInput.Get(OVRInput.RawButton.RIndexTrigger, Touch));
+            EscapePressed(OVRInput.GetConnectedControllers(),
+                OVRInput.Get(OVRInput.RawButton.LIndexTrigger, Touch), OVRInput.Get(OVRInput.RawButton.RIndexTrigger, Touch),
+                OVRInput.Get(OVRInput.RawButton.LHandTrigger, Touch), OVRInput.Get(OVRInput.RawButton.RHandTrigger, Touch)));
+    }
+
+    /// <summary>
+    /// The escape's grip: both index triggers. With only one Touch controller connected (the other's battery is dead) both
+    /// triggers of that one, or the film could wait for ever. Public for tests.
+    /// </summary>
+    public static bool EscapePressed(OVRInput.Controller connected, bool leftIndex, bool rightIndex, bool leftHand, bool rightHand)
+    {
+        var touch = connected & Touch;
+        if (touch == OVRInput.Controller.LTouch) return leftIndex && leftHand;
+        if (touch == OVRInput.Controller.RTouch) return rightIndex && rightHand;
+        return leftIndex && rightIndex;
     }
 
     /// <summary>One step of the controls with the buttons already read (unscaled seconds: it works while paused).</summary>

@@ -947,4 +947,16 @@ public class Slice2WalkTests
         trainer.Tick(Dt, false, false, false, true);
         Assert.AreEqual(FilmDirector.Phase.Running, director.Current, "worn: it starts");
     }
+
+    [Test]
+    public void TheTrainersEscape_WithOneControllerDead_IsBothTriggersOfTheOther()
+    {
+        const OVRInput.Controller both = OVRInput.Controller.LTouch | OVRInput.Controller.RTouch;
+        Assert.IsTrue(TrainerControls.EscapePressed(both, true, true, false, false), "both index triggers");
+        Assert.IsFalse(TrainerControls.EscapePressed(both, false, true, false, true), "both connected: one hand's two triggers are not it");
+        Assert.IsTrue(TrainerControls.EscapePressed(OVRInput.Controller.RTouch, false, true, false, true), "only the right one");
+        Assert.IsFalse(TrainerControls.EscapePressed(OVRInput.Controller.RTouch, false, true, false, false), "its index trigger alone");
+        Assert.IsTrue(TrainerControls.EscapePressed(OVRInput.Controller.LTouch, true, false, true, false), "only the left one");
+        Assert.IsFalse(TrainerControls.EscapePressed(OVRInput.Controller.None, false, false, false, false), "none");
+    }
 }
