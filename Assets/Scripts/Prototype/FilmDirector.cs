@@ -1120,6 +1120,8 @@ public class FilmDirector : MonoBehaviour
 
     /// <summary>Highest head over the floor taken as a person standing on it, metres (above it the origin is wrong).</summary>
     public const float MaxStandingHeadHeight = 2.2f;
+    /// <summary>Lowest eye height taken as a person sitting over the floor, metres (below it the origin was wrong).</summary>
+    public const float MinSeatedHeadHeight = 0.8f;
 
     /// <summary>
     /// The lift after a tracking origin change on the site, from the head's new tracked height and its eye height over
@@ -1128,7 +1130,7 @@ public class FilmDirector : MonoBehaviour
     /// have (seated height .. <see cref="MaxStandingHeadHeight"/>), so the slab top is the real floor; outside it the
     /// origin is not on the floor (the Stage space falls back to eye level while the floor is set again, and the head
     /// reads about 0, which put the eye into the slab in the headset run of 2026-12-20): the eye stays at its height from
-    /// before (or the standing eye height if that was not a standing one either) until the next change puts the floor
+    /// before (or the standing eye height if that was not one a person can have, sitting or standing) until the next change puts the floor
     /// back. Public for tests.
     /// </summary>
     public static float LiftAfterOriginChange(PrototypeSettings s, bool walkMode, float height, float eyeBefore)
@@ -1136,8 +1138,10 @@ public class FilmDirector : MonoBehaviour
         bool standing = height >= s.seatedHeadHeight && height <= MaxStandingHeadHeight;
         if (!walkMode) return height < s.seatedHeadHeight ? s.standingEyeHeight - height : 0f;
         if (standing) return 0f;
-        bool eyeWasStanding = eyeBefore >= s.seatedHeadHeight && eyeBefore <= MaxStandingHeadHeight;
-        return (eyeWasStanding ? eyeBefore : s.standingEyeHeight) - height;
+        // A seated trainee moving by the stick keeps their own eye height too (review 2026-12-24: a recentre lifted them
+        // to the standing one).
+        bool eyeWasOnTheFloor = eyeBefore >= MinSeatedHeadHeight && eyeBefore <= MaxStandingHeadHeight;
+        return (eyeWasOnTheFloor ? eyeBefore : s.standingEyeHeight) - height;
     }
 
     void FinishRecalibration()

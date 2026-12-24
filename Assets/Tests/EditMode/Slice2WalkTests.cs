@@ -927,4 +927,11 @@ public class Slice2WalkTests
         Assert.Greater(WalkControls.WallOpacity(settings, new Vector2(0.12f, 0.45f), a, b, inward), 0.2f, "0.03 m from it: shown");
         Assert.AreEqual(WallOpacityPast, WalkControls.WallOpacity(settings, new Vector2(1f, 0.75f), a, b, inward), About, "past its line beside it: past it");
     }
+
+    [Test]
+    public void LiftAfterOriginChange_ASeatedWalker_KeepsTheirOwnEyeHeight()
+    {
+        Assert.AreEqual(0f, FilmDirector.LiftAfterOriginChange(settings, true, 1.15f, 1.15f), 1e-4f, "seated, a recentre: nothing changes");
+        Assert.AreEqual(1.15f - 0.1f, FilmDirector.LiftAfterOriginChange(settings, true, 0.1f, 1.15f), 1e-4f, "seated, the origin at eye level: the eye stays");
+    }
 }
