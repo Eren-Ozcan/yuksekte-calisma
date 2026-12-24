@@ -678,6 +678,37 @@ public class Slice3HarnessTests
         Assert.Less(Quaternion.Angle(harness.rotation, restRotation), 0.01f, $"{from}: as it lay");
         Assert.IsTrue(grab.Shown, $"{from}: shown");
     }
+
+    // ---- Review 2026-12-24 ----
+
+    [Test]
+    public void ATrackedHandLostForAMoment_KeepsTheHarness_LostForLonger_LetsGo()
+    {
+        PlayClockOnly(Cue("harness") + 0.5f);
+        RightHandAt(AboveTheHarness(0.05f), Quaternion.identity);
+        PressRight(false, false, 0.9f);
+        Frame();
+        Assert.IsTrue(grab.Held, "test setup: taken with a pinch");
+
+        rightPresent = false;
+        rightInput = new HarnessGrab.GrabInput(false, false, 0f) { lost = true };
+        RunFor(0.3f);
+        Assert.IsTrue(grab.Held, "0.3 s without tracking: still held");
+        rightPresent = true;
+        PressRight(false, false, 0.9f);
+        RunFor(1f);
+        Assert.IsTrue(grab.Held, "found again, still pinching");
+
+        rightInput = new HarnessGrab.GrabInput(false, false, 0f) { lost = true };
+        RunFor(0.3f);
+        Assert.IsTrue(grab.Held, "the grace starts again with each loss");
+        RunFor(0.4f);
+        Assert.IsFalse(grab.Held, "0.7 s lost: let go");
+
+        // An open hand that is seen lets go at once.
+        LetGoRight();
+        Frame();
+    }
 }
 
 /// <summary>The W3 wiring in the built Site scene (read only, nothing saved).</summary>

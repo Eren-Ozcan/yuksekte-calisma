@@ -54,12 +54,15 @@ public class HarnessGrab : MonoBehaviour
         public bool handTrigger;
         public bool indexTrigger;
         public float pinch;
+        /// <summary>The hand is not tracked this frame, so its pinch is not known.</summary>
+        public bool lost;
 
         public GrabInput(bool handTrigger, bool indexTrigger, float pinch = 0f)
         {
             this.handTrigger = handTrigger;
             this.indexTrigger = indexTrigger;
             this.pinch = pinch;
+            lost = false;
         }
     }
 
@@ -448,7 +451,7 @@ public class HarnessGrab : MonoBehaviour
         var c = Cfg;
         for (int side = 0; side < 2; side++)
         {
-            now[side] = ReadInput(side == 1, c);
+            now[side] = ReadInput(side == 1, c, dt);
             if (now[side] == 0) mustLift[side] = false;
         }
 
@@ -541,7 +544,11 @@ public class HarnessGrab : MonoBehaviour
         }
     }
 
-    int ReadInput(bool right, PrototypeSettings c)
+    /// <summary>A pinch lives on this long after its hand is lost to tracking, seconds.</summary>
+    public const float LostHandGrace = 0.5f;
+    readonly float[] lostFor = new float[2];
+
+    int ReadInput(bool right, PrototypeSettings c, float dt)
     {
         GrabInput input;
         if (InputOverride != null) input = InputOverride(right);
@@ -549,7 +556,7 @@ public class HarnessGrab : MonoBehaviour
         {
             var hand = right ? rightHand : leftHand;
             float pinch = hand != null && hand.IsTracked ? hand.GetFingerPinchStrength(OVRHand.HandFinger.Index) : 0f;
-            input = new GrabInput(false, false, pinch);
+            input = new GrabInput(false, false, pinch) { lost = hand != null && !hand.IsTracked };
             if (OVRManager.instance != null)
             {
                 // Touch controllers only: with hand tracking OVRInput maps a pinch to buttons (as TrainerControls notes).
@@ -559,8 +566,11 @@ public class HarnessGrab : MonoBehaviour
             }
         }
         int side = right ? 1 : 0;
+        lostFor[side] = input.lost ? lostFor[side] + dt : 0f;
         // A pinch takes over harnessPinch and lets go under harnessPinchRelease, so a wavering pinch does not drop it.
-        if (input.pinch > c.harnessPinch) pinchOn[side] = true;
+        // A hand lost for a moment has not let go: the harness waits where it was (Follow).
+        if (input.lost && pinchOn[side] && lostFor[side] <= LostHandGrace) { }
+        else if (input.pinch > c.harnessPinch) pinchOn[side] = true;
         else if (input.pinch < c.harnessPinchRelease) pinchOn[side] = false;
         return (input.handTrigger ? HandBit : 0) | (input.indexTrigger ? IndexBit : 0) | (pinchOn[side] ? PinchBit : 0);
     }
