@@ -1261,6 +1261,15 @@ public static class SiteDetails
         AddBox(osb, "YardFence", officeGlass, new Vector3(gateTo + 1.5f, g + 1.7f, fz + 0.78f), new Vector3(2f, 0.9f, 0.04f));
         AddBox(osb, "YardFence", trimBlue, new Vector3(gateTo + 1.5f, g + 2.7f, fz + 2f), new Vector3(2.8f, 0.2f, 2.8f));
 
+        // Bars over the lit factory's window band (SiteGreyboxBuilder "FactoryWindows": 40 x 3.5 m, front at z 69.85):
+        // without them it read as a blank yellow board.
+        var bar = M("FactoryWindowBars", new Color(0.2f, 0.21f, 0.23f), 0.3f);
+        const float bandX = 14f, bandWidth = 40f, bandY = 13f, bandHeight = 3.5f, barZ = 69.8f;
+        for (int i = 0; i <= 16; i++)
+            AddBox(osb, "FactoryBars", bar, new Vector3(bandX - bandWidth / 2f + i * bandWidth / 16f, g + bandY, barZ), new Vector3(i % 4 == 0 ? 0.3f : 0.12f, bandHeight, 0.12f));
+        foreach (float y in new[] { -bandHeight / 2f, bandHeight * 0.18f, bandHeight / 2f })
+            AddBox(osb, "FactoryBars", bar, new Vector3(bandX, g + bandY + y, barZ - 0.02f), new Vector3(bandWidth + 0.3f, 0.14f, 0.12f));
+
         foreach (var hall in Halls) BuildingShade(osb, hall.Bounds, g);
         BuildingShade(osb, new Bounds(new Vector3(14f, g + 9f, 84f), new Vector3(46f, 18f, 28f)), g);   // the lit factory
         GroundShade(osb, new Vector3(-42f, g + 0.05f, 62f), Quaternion.identity, 6f, 6f);                // the water tower
