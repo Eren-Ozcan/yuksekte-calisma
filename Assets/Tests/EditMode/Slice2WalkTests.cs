@@ -920,6 +920,24 @@ public class Slice2WalkTests
     // ---- Review 2026-12-24 ----
 
     [Test]
+    public void TheStick_BesideThePlank_AHairPastTheNarrowing_DoesNotCarryTheHeadAlongThePlank()
+    {
+        StartRun();
+        ClockTo(Cue("step_on") + 0.1f);
+        foreach (float d in new[] { 0.7f, -0.7f })
+        {
+            // A real lean of a centimetre past s = 0.15, beside the plank's part.
+            PutHead(NarrowFrom + 0.01f, d);
+            Walk(new Vector2(0f, 1f), 3f);
+            Assert.AreEqual(NarrowFrom + 0.01f, S, Exact, $"d {d}: the stick goes no further forward beside the plank");
+            Walk(new Vector2(-Mathf.Sign(d), 0f), 3f);
+            Assert.Less(Mathf.Abs(D), SidePlank, $"d {d}: sideways back to the plank's part");
+            Walk(new Vector2(0f, 1f), 3f);
+            Assert.Greater(S, 0.5f, $"d {d}: and from there forward along the plank");
+        }
+    }
+
+    [Test]
     public void ThePlanksSideWall_BesideTheSlabsCorner_CountsTheRealDistanceToItsEnd()
     {
         Vector2 a = new Vector2(NarrowFrom, SidePlank), b = new Vector2(6f, SidePlank), inward = new Vector2(0f, -1f);

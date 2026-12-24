@@ -83,6 +83,9 @@ public struct WalkLimits
             toS = narrowFrom;
             toD = ClampSide(from.y, to.y, SideAt(toS));
         }
+        // Already a hair past the narrowing (a real lean) and still beside the plank: no further forward, or the stick
+        // would carry the head through the air along the plank (review 2026-12-24). Sideways and back stay free.
+        if (Mathf.Abs(toD) > SideAt(toS) + 1e-5f) toS = Mathf.Min(toS, Mathf.Max(from.x, narrowFrom));
         return new Vector2(toS, toD);
     }
 

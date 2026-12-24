@@ -357,8 +357,9 @@ public class Slice3EarlyFallFilmTests
         Assert.IsFalse(director.EarlyFell, "the stick at the slab's corner over the gap: no fall");
         Assert.AreEqual(FilmDirector.Phase.Running, director.Current);
 
-        // A hair past the narrowing beside the plank (s = 0.16, d = 0.75, really there), then the stick forward: WalkLimits
-        // lets it slide on along d = 0.75 past s = 0.25, into the zone's geometry. The stick brought it there: no fall.
+        // A hair past the narrowing beside the plank (s = 0.16, d = 0.75, really there), then the stick forward: it
+        // stays where it is (until 2026-12-24 WalkLimits let it slide on along d = 0.75, through the air beside the plank,
+        // into the zone's geometry). No fall either way.
         move = Vector2.zero;
         yield return Frames(2);
         eye.position = placement.PointAt(0.16f, 0.75f) + Vector3.up * EyeHeight;
@@ -372,9 +373,11 @@ public class Slice3EarlyFallFilmTests
             yield return Frames(1);
             if (FilmDirector.InEarlyFallZone(director.Settings, placement.HeadS, placement.HeadD)) deepest = Mathf.Max(deepest, placement.HeadS);
         }
-        Assert.Greater(deepest, 0.25f, $"test: the stick slid the head into the zone's geometry (s {placement.HeadS:0.00}, d {placement.HeadD:0.00})");
-        Assert.IsFalse(director.EarlyFell, "the stick sliding along the slab's 0.75 m into the zone: no fall");
-        // Holding still there afterwards (no stick, no real step): still none, until the head leaves the zone.
+        Assert.AreEqual(0f, deepest, $"the stick does not carry the head beside the plank into the zone (s {placement.HeadS:0.00}, d {placement.HeadD:0.00})");
+        Assert.AreEqual(0.16f, placement.HeadS, 0.02f, "it stays where the real lean put it");
+        Assert.AreEqual(0.75f, placement.HeadD, 0.02f, "test: still beside the plank");
+        Assert.IsFalse(director.EarlyFell, "the stick at the slab's 0.75 m past the narrowing: no fall");
+        // Holding still there afterwards (no stick, no real step): still none.
         move = Vector2.zero;
         for (t = 0f; t < 2f; t += Time.deltaTime)
         {
