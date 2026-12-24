@@ -2442,8 +2442,17 @@ public static class SiteGreyboxBuilder
         float roadEnd = MainRoadLength / 2f;
         Box($"MainSidewalkNear{piece}", hood, new Vector3((sidewalkFrom + roadEnd) / 2f, g + 0.05f, nearWalkZ), new Vector3(roadEnd - sidewalkFrom, 0.2f, nearWalkDepth), pavement);
         Box("MainRoad", hood, new Vector3(0f, g - 0.03f, MainRoadZ), new Vector3(MainRoadLength, 0.1f, MainRoadWidth), asphalt);
-        Box("MainRoadMedian", hood, new Vector3(0f, g + 0.15f, MainRoadZ), new Vector3(MainRoadLength, 0.3f, 1f), concrete);
         Box("MainSidewalkFar", hood, new Vector3(0f, g + 0.05f, MainRoadZ + roadHalf + 1.5f), new Vector3(MainRoadLength, 0.2f, 3f), pavement);
+        // In pieces, so its low side faces can have a lightmap of more than a texel (LightmapScale): as one long box they
+        // got 0.7 texel, and some bakes left the whole side black (2026-12-24). The sidewalks stay whole: the curbs draw
+        // from the shared random stream once per sidewalk, and one more piece reshuffles the buildings.
+        const int stripPieces = 8;
+        float stripLength = MainRoadLength / stripPieces;
+        for (int i = 0; i < stripPieces; i++)
+        {
+            float x = -MainRoadLength / 2f + (i + 0.5f) * stripLength;
+            Box($"MainRoadMedian{i}", hood, new Vector3(x, g + 0.15f, MainRoadZ), new Vector3(stripLength, 0.3f, 1f), concrete);
+        }
         CreateTraffic("MainRoadCars", new Vector3(0f, g + 0.05f, MainRoadZ), 0f, MainRoadEnd, MainRoadCarLane, 5, carColors, false, 5f, 10f, 3, oneWay: -1);
         // Trucks drive west only, on the far outer lane. The near outer lane (eastbound) is crossed by every car that
         // turns off the main road or comes out of a side street; a truck and a turning car blocked each other there
@@ -3017,6 +3026,7 @@ public static class SiteGreyboxBuilder
         if (name.StartsWith("GroundShades")) return 0f;   // painted shade, black: no light reaches it either way
         // Manhole covers are 0.7 m: at the street's density they get one texel, dark from the road under them.
         if (name.StartsWith("StreetIron")) return 1.5f;
+        if (name.StartsWith("MainRoadMedian")) return 1.25f;
         // Leaf cards (alpha clipped) are lit by light probes: a lightmap would bake each card as a solid square.
         if (name.StartsWith("Trees_TreesAtlas")) return 0f;
         for (var t = parent; t != null; t = t.parent)
