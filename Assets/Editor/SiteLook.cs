@@ -90,6 +90,7 @@ public static class SiteLook
         // Office blocks and chimneys keep the plain profiled sheet (no loading doors on them).
         { "OsbOfficeBlueGrey", new Surface("box_profile_metal_sheet", 3f, new Color(0.8f, 0.9f, 1.05f), false, 0.25f, 1f) },
         { "OsbChimneyGrey", new Surface("box_profile_metal_sheet", 3f, new Color(1.05f, 1.08f, 1.1f), false, 0.25f, 1f) },
+        { "WaterTower", new Surface("gen:tank", 1f, Color.white, false, 0.25f) },
         { "OsbRoofBlue", new Surface("box_profile_metal_sheet", 4f, new Color(0.42f, 0.62f, 1f), false, 0.3f, 1f) },
         { "OsbRoofGrey", new Surface("box_profile_metal_sheet", 4f, new Color(0.78f, 0.8f, 0.84f), false, 0.3f, 1f) },
     };

@@ -36,6 +36,7 @@ public static class SiteTextures
                 "shutter" => Shutter(),
                 "mesh" => WireMesh(),
                 "clouds" => Clouds(),
+                "tank" => Tank(),
                 _ when key.StartsWith("sign:") => Sign(key),
                 _ => null,
             };
@@ -286,6 +287,32 @@ public static class SiteTextures
             }
         }
         return Finish(pixels, size, size);
+    }
+
+    /// <summary>Painted steel of the water tower, once around: plates with weld seams, rain streaks, rust at the seams.</summary>
+    static Texture2D Tank()
+    {
+        const int width = 512, height = 256;
+        var pixels = new Color[width * height];
+        for (int py = 0; py < height; py++)
+        {
+            for (int px = 0; px < width; px++)
+            {
+                float u = px / (float)width, v = py / (float)height;
+                float streak = TilingNoise(u, 0f, 24, 5);
+                float below = Mathf.Repeat(1f - v, 0.5f) / 0.5f;   // 0 right under a seam (or the rim), 1 at the next one
+                float dirt = Mathf.Clamp01((streak - 0.42f) * 3f) * Mathf.Pow(1f - below, 0.8f) * 0.5f;
+                dirt += (TilingNoise(u, v, 6, 17) - 0.5f) * 0.25f + (1f - v) * 0.12f;
+                var paint = Color.Lerp(new Color(0.74f, 0.76f, 0.77f), new Color(0.36f, 0.35f, 0.31f), Mathf.Clamp01(dirt));
+                float rust = Mathf.Clamp01((TilingNoise(u, 0.3f, 40, 29) - 0.55f) * 5f) * Mathf.Pow(1f - below, 5f);
+                paint = Color.Lerp(paint, new Color(0.42f, 0.24f, 0.14f), rust * 0.7f);
+                bool seam = Mathf.Repeat(u * 12f, 1f) < 0.03f || Mathf.Abs(v - 0.5f) < 0.006f || v < 0.012f || v > 0.985f;
+                if (seam) paint *= 0.72f;
+                paint.a = 1f;
+                pixels[py * width + px] = paint;
+            }
+        }
+        return Finish(pixels, width, height);
     }
 
     /// <summary>Welded wire mesh fence panel, 1 m per repeat, alpha cut out: 5 cm x 20 cm grid, green-grey wire.</summary>
