@@ -35,6 +35,7 @@ public static class SiteTextures
                 "railing" => Railing(),
                 "shutter" => Shutter(),
                 "mesh" => WireMesh(),
+                "clouds" => Clouds(),
                 _ when key.StartsWith("sign:") => Sign(key),
                 _ => null,
             };
@@ -245,6 +246,43 @@ public static class SiteTextures
                 float b = s < 0.15f ? 0.38f : Mathf.Lerp(0.72f, 0.6f, s);
                 b *= 0.95f + Hash(px / 8, py) * 0.08f;
                 pixels[py * size + px] = new Color(b, b, b * 1.02f, 1f);
+            }
+        }
+        return Finish(pixels, size, size);
+    }
+
+    /// <summary>Smooth noise that tiles: value noise on a lattice of cells x cells, five octaves, about 0..1.</summary>
+    static float TilingNoise(float u, float v, int cells, int seed)
+    {
+        float sum = 0f, weight = 0.5f, total = 0f;
+        for (int octave = 0; octave < 5; octave++, cells *= 2, weight *= 0.5f)
+        {
+            float x = u * cells, y = v * cells;
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+            float fx = Mathf.SmoothStep(0f, 1f, x - x0), fy = Mathf.SmoothStep(0f, 1f, y - y0);
+            int o = seed + octave * 131;
+            float At(int i, int j) => Hash((i % cells + cells) % cells + o, (j % cells + cells) % cells + o * 3);
+            sum += weight * Mathf.Lerp(Mathf.Lerp(At(x0, y0), At(x0 + 1, y0), fx), Mathf.Lerp(At(x0, y0 + 1), At(x0 + 1, y0 + 1), fx), fy);
+            total += weight;
+        }
+        return sum / total;
+    }
+
+    /// <summary>A closed rain-cloud layer for the sky dome (Sky Clouds shader): soft grey, 0.5 on average.</summary>
+    static Texture2D Clouds()
+    {
+        const int size = 512;
+        var pixels = new Color[size * size];
+        for (int py = 0; py < size; py++)
+        {
+            for (int px = 0; px < size; px++)
+            {
+                float u = px / (float)size, v = py / (float)size;
+                // The lattice bent by a second noise: torn edges instead of round blots.
+                float bend = (TilingNoise(u, v, 3, 7) - 0.5f) * 0.22f;
+                float n = TilingNoise(u + bend, v - bend, 4, 41);
+                float b = Mathf.Clamp01(0.5f + (n - 0.5f) * 2.1f);
+                pixels[py * size + px] = new Color(b, b, b, 1f);
             }
         }
         return Finish(pixels, size, size);

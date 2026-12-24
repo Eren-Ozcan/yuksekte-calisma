@@ -137,6 +137,7 @@ public static class SiteGreyboxBuilder
             routes: new List<Vector3[]> { PlankRoute(-h, gap) });
         BuildIndustrialZone(surroundings, rng, h, factoryLit);
         BuildBackdrop();
+        if (CloudSky) BuildSky();
 
         // Details from the Turkish street references (SiteDetails): curbs, markings, poles, balconies, shops,
         // the construction site's bars, bricks and hoarding, the OSB yard.
@@ -2843,6 +2844,77 @@ public static class SiteGreyboxBuilder
         AssetDatabase.DeleteAsset(meshPath);
         AssetDatabase.CreateAsset(mesh, meshPath);
         var go = new GameObject("Backdrop");
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = material;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+        r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        GameObjectUtility.SetStaticEditorFlags(go, 0);
+    }
+
+    const bool CloudSky = true;   // false: the plain fog-coloured sky of before 2026-12-24, if the headset cannot afford the dome
+
+    /// <summary>
+    /// The rain clouds: a dome behind the backdrop that multiplies the camera's background colour (Sky Clouds shader),
+    /// a little lighter towards the horizon and darker overhead.
+    /// </summary>
+    static void BuildSky()
+    {
+        if (!SiteLook.Textured) return;
+        const string shaderName = "WorkingAtHeight/Sky Clouds";
+        const float radius = 330f;   // behind the 300 m backdrop, inside the 450 m far plane
+        const int segments = 32;
+        float[] elevations = { -3f, 3f, 8f, 13f, 19f, 27f, 38f, 53f, 70f, 90f };
+        var brightness = new AnimationCurve(new Keyframe(-3f, 1.05f), new Keyframe(4f, 1.06f), new Keyframe(14f, 1.02f), new Keyframe(40f, 0.92f), new Keyframe(90f, 0.84f));
+        var v = new List<Vector3>();
+        var uv = new List<Vector2>();
+        var colours = new List<Color>();
+        var tris = new List<int>();
+        foreach (float elevation in elevations)
+        {
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i * 2f * Mathf.PI / segments, e = elevation * Mathf.Deg2Rad;
+                var dir = new Vector3(Mathf.Sin(a) * Mathf.Cos(e), Mathf.Sin(e), Mathf.Cos(a) * Mathf.Cos(e));
+                v.Add(dir * radius);
+                // A flat cloud layer seen from below: closer together towards the horizon.
+                uv.Add(new Vector2(dir.x, dir.z) / (Mathf.Max(0f, dir.y) + 0.22f));
+                colours.Add(new Color(brightness.Evaluate(elevation) * 0.5f, 0f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2f, 16f, elevation))));
+            }
+        }
+        int row = segments + 1;
+        for (int e = 0; e < elevations.Length - 1; e++)
+            for (int i = 0; i < segments; i++)
+            {
+                int b = e * row + i;
+                tris.AddRange(new[] { b, b + row, b + 1, b + 1, b + row, b + row + 1 });
+            }
+        var mesh = new Mesh { name = "SkyDome" };
+        mesh.SetVertices(v);
+        mesh.SetUVs(0, uv);
+        mesh.SetColors(colours);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateBounds();
+        const string meshPath = "Assets/Materials/Site/Generated/SkyDomeMesh.asset";
+        AssetDatabase.DeleteAsset(meshPath);
+        AssetDatabase.CreateAsset(mesh, meshPath);
+
+        const string materialPath = "Assets/Materials/Site/SkyClouds.mat";
+        var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+        if (material == null)
+        {
+            material = new Material(Shader.Find(shaderName));
+            AssetDatabase.CreateAsset(material, materialPath);
+        }
+        material.shader = Shader.Find(shaderName);
+        material.SetTexture("_BaseMap", SiteTextures.Get("clouds"));
+        material.SetTextureScale("_BaseMap", new Vector2(0.4f, 0.4f));
+        material.SetFloat("_Contrast", 0.22f);   // [test]
+        EditorUtility.SetDirty(material);
+
+        var go = new GameObject("SkyClouds");
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
         r.sharedMaterial = material;
