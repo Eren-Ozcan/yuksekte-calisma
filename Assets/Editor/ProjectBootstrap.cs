@@ -75,23 +75,39 @@ public static class ProjectBootstrap
         }
     }
 
-    public static void BuildAndroid()
+    public static void BuildAndroid() => Build(BuildPath);
+
+
+    /// <summary>
+    /// The path for a player: as given, or the same file name under the folder after -buildDir on the command line
+    /// (another disk when this one is full).
+    /// </summary>
+    internal static string OutputPath(string path)
     {
+        var args = System.Environment.GetCommandLineArgs();
+        int at = System.Array.IndexOf(args, "-buildDir");
+        return at < 0 || at + 1 >= args.Length ? path : Path.Combine(args[at + 1], path.StartsWith("Builds/") ? path.Substring(7) : Path.GetFileName(path));
+    }
+
+    static void Build(string path, params string[] defines)
+    {
+        path = OutputPath(path);
         var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
         if (scenes.Length == 0)
         {
             scenes = new[] { BootScenePath };
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(BuildPath));
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
         UseEmbeddedJdkIfUnset();
         var options = new BuildPlayerOptions
         {
             scenes = scenes,
-            locationPathName = BuildPath,
+            locationPathName = path,
             target = BuildTarget.Android,
             targetGroup = BuildTargetGroup.Android,
             options = BuildOptions.None,
+            extraScriptingDefines = defines,
         };
 
         BuildReport report = BuildPipeline.BuildPlayer(options);

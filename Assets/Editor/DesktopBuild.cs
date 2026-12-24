@@ -98,11 +98,12 @@ public static class DesktopBuild
 
     static bool BuildScene()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(BuildPath));
+        string path = ProjectBootstrap.OutputPath(BuildPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
             scenes = new[] { TempScenePath },
-            locationPathName = BuildPath,
+            locationPathName = path,
             target = BuildTarget.StandaloneWindows64,
             targetGroup = BuildTargetGroup.Standalone,
             options = BuildOptions.None,
