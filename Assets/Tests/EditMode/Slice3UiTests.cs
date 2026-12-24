@@ -499,4 +499,20 @@ public class Slice3UiTests
         Assert.AreEqual(0f, Mathf.DeltaAngle(start, HeadYaw()), 0.01f, "and a flick the other way turns back");
         Assert.AreEqual(0f, walk.TurnRate, 1e-6f, "no smooth rate with the snap turn");
     }
+
+    // ---- Review 2026-12-24: every hint stays on its panel ----
+
+    [Test]
+    public void Hints_BreakIntoLinesThatFitThePanel()
+    {
+        foreach (var cue in new[] { "palm", "factory", "watch", "alone", "harness", "must_cross", "plank", "step_on", "one_more" })
+        {
+            string text = Strings.HintFor(cue);
+            string[] lines = HintDisplay.InLines(text).Split('\n');
+            Assert.LessOrEqual(lines.Length, 2, $"`{cue}`: the panel has room for two lines");
+            foreach (var line in lines)
+                Assert.LessOrEqual(line.Length, 25, $"`{cue}`: \"{line}\" is as wide as the panel (0.78 m, about 2.8 cm a letter)");
+            Assert.AreEqual(text, string.Join(" ", lines), $"`{cue}`: only the break is added");
+        }
+    }
 }

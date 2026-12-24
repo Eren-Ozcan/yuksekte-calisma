@@ -52,7 +52,7 @@ public class HintDisplay : MonoBehaviour
 
     [Header("Panel layout [test] (placement and arrow numbers: PrototypeSettings)")]
     [SerializeField] float panelWidth = 0.78f;
-    [SerializeField] float lineHeight = 0.065f;
+    [SerializeField] float lineHeight = 0.075f;
 
     /// <summary>Shown now (text and arrow).</summary>
     public bool Shown => panel != null && panel.gameObject.activeSelf;
@@ -155,8 +155,8 @@ public class HintDisplay : MonoBehaviour
             var r = back.GetComponent<MeshRenderer>();
             if (r != null)
             {
-                // Its dark colour and transparency as built (0.82 opaque in the scene).
-                var over = OverSceneMaterial(ColourOf(r.sharedMaterial, new Color(0.04f, 0.045f, 0.05f, 0.82f)), textShader, "HintBackOverScene", BackQueue);
+                // Its dark colour and transparency as built (0.94 opaque in the scene: at 0.82 the bricks and bars behind it still broke up the letters).
+                var over = OverSceneMaterial(ColourOf(r.sharedMaterial, new Color(0.04f, 0.045f, 0.05f, 0.94f)), textShader, "HintBackOverScene", BackQueue);
                 if (over != null) r.sharedMaterial = over;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = false;
@@ -236,13 +236,29 @@ public class HintDisplay : MonoBehaviour
         Aim(a, dt);
     }
 
+    /// <summary>The longest line, in characters, that stays on the panel with its margins.</summary>
+    public const int LongestLine = 25;
+
+    /// <summary>
+    /// The hint in lines: two at the comma (shorter lines read without turning the head); a long hint without a comma
+    /// is broken at the space nearest its middle, else it runs over the panel's sides (the harness hint, 2026-12-24).
+    /// </summary>
+    public static string InLines(string hint)
+    {
+        string shown = hint.Replace(", ", ",\n");
+        if (shown.Length <= LongestLine || shown.IndexOf('\n') >= 0) return shown;
+        int best = -1;
+        for (int i = 0; i < shown.Length; i++)
+            if (shown[i] == ' ' && (best < 0 || Mathf.Abs(2 * i - shown.Length) < Mathf.Abs(2 * best - shown.Length))) best = i;
+        return best < 0 ? shown : shown.Substring(0, best) + "\n" + shown.Substring(best + 1);
+    }
+
     void Show(string cue, string hint)
     {
         EnsureParts();
         ShownCue = cue;
         ShownText = hint;
-        // Two lines at the comma: shorter lines read without turning the head.
-        string shown = hint.Replace(", ", ",\n");
+        string shown = InLines(hint);
         shownLines = Mathf.Clamp(shown.Split('\n').Length, 1, 2);
         if (text != null) text.text = shown;
         if (panel != null) panel.gameObject.SetActive(true);
@@ -535,7 +551,7 @@ public class HintDisplay : MonoBehaviour
             var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             text.font = font;
             text.fontSize = 64;
-            text.characterSize = 0.007f;
+            text.characterSize = 0.0088f;
             text.anchor = TextAnchor.MiddleCenter;
             text.alignment = TextAlignment.Center;
             text.color = Color.white;

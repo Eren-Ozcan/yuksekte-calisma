@@ -1899,7 +1899,7 @@ public static class SiteGreyboxBuilder
         var backFilter = back.AddComponent<MeshFilter>();
         backFilter.sharedMesh = HintDisplay.RoundedPanel(0.78f, 0.135f, 0.035f);
         var backRenderer = back.AddComponent<MeshRenderer>();
-        backRenderer.sharedMaterial = EffectMaterial("HintPanel", null, new Color(0.04f, 0.045f, 0.05f, 0.82f), false);
+        backRenderer.sharedMaterial = EffectMaterial("HintPanel", null, new Color(0.04f, 0.045f, 0.05f, 0.94f), false);
         backRenderer.shadowCastingMode = ShadowCastingMode.Off;
         backRenderer.receiveShadows = false;
         SetRef(hint, "back", backFilter);
@@ -1912,7 +1912,7 @@ public static class SiteGreyboxBuilder
         var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         text.font = font;
         text.fontSize = 64;
-        text.characterSize = 0.007f;   // [test] about 4.5 cm a line at 1.5 m
+        text.characterSize = 0.0088f;   // [test] about 5.7 cm a line at 1.5 m (was 4.5: small on Quest 2, 2026-12-24)
         text.anchor = TextAnchor.MiddleCenter;
         text.alignment = TextAlignment.Center;
         text.color = Color.white;
