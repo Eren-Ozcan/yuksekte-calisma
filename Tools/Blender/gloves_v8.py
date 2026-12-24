@@ -98,8 +98,36 @@ def kit_material():
     if "kit" not in _KIT_MAT:
         img = g.palette_image(KIT_PALETTE, KIT_NAMES, KIT_COLS, KIT_ROWS, "GlovesPalette",
                               os.path.join(STAGING, "GlovesPalette.png"))
+        paint_folds(img)
         _KIT_MAT["kit"] = g.palette_material("GlovesPalette", img)
     return _KIT_MAT["kit"]
+
+
+# The palette's empty last row is one long ramp of the jacket's colour, from the bottom of a crease to its crest: the
+# sleeves' vertices look up their crease depth there (2026-12-24), so the cloth shows folds in the flat rain light too.
+assert len(KIT_NAMES) <= KIT_COLS * (KIT_ROWS - 1)
+FOLD_BASE = 0.6            # where on the ramp the plain jacket colour is
+
+
+def fold_colour(s):
+    k = 0.45 + 0.55 * s / FOLD_BASE if s < FOLD_BASE else 1.0 + 0.35 * (s - FOLD_BASE) / (1.0 - FOLD_BASE)
+    return tuple(c * k for c in KIT_PALETTE["jacket"][0])
+
+
+def paint_folds(img):
+    w, h = KIT_COLS * CELL, KIT_ROWS * CELL
+    px = list(img.pixels)
+    for x in range(w):
+        r, gr, b = fold_colour(x / (w - 1))
+        for y in range(CELL):                       # Blender's first pixel row is the bottom one: the last palette row
+            px[(y * w + x) * 4:(y * w + x) * 4 + 4] = [r, gr, b, KIT_PALETTE["jacket"][1]]
+    img.pixels = px
+    img.save()
+
+
+def fold_uv(s):
+    w = KIT_COLS * CELL
+    return ((0.5 + min(1.0, max(0.0, s)) * (w - 1)) / w, 0.5 / KIT_ROWS)
 
 
 def cell_uv(name):
@@ -167,10 +195,14 @@ def finish(name, bm, smooth_angle=50.0):
     """UVs from the parts (cell centres), smooth shading with sharp edges past smooth_angle, one palette slot."""
     part = bm.faces.layers.int.get("part")
     uv = bm.loops.layers.uv.new("UVMap")
+    shade = bm.verts.layers.float.get("shade")
     for f in bm.faces:
-        u, v = cell_uv(KIT_NAMES[f[part]])
+        cell = cell_uv(KIT_NAMES[f[part]])
+        ramp = shade is not None and KIT_NAMES[f[part]] == "jacket"
         for loop in f.loops:
-            loop[uv].uv = (u, v)
+            loop[uv].uv = fold_uv(loop.vert[shade]) if ramp else cell
+    if shade is not None:
+        bm.verts.layers.float.remove(shade)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -584,7 +616,29 @@ def mirror_glove(src, name):
 
 UPPER_LEN = g.UPPER_LEN     # 0.30 m, shoulder to elbow (ArmRig.armUpper), kept
 FORE_LEN = g.FORE_LEN       # 0.192 m, elbow to the glove's SleeveEnd (ArmRig.armFore), kept
-SLEEVE_SIDES = 14          # LOD (2026-12-17): was 20
+SLEEVE_SIDES = 20          # 14 (LOD, 2026-12-17) showed a many-sided outline this near the eye; back to 20 (2026-12-24)
+
+
+def densify(profile, step=0.010):
+    """Rings every `step` metres in the plain cloth, so that the creases have vertices to live on."""
+    out = []
+    for a, b in zip(profile, profile[1:]):
+        out.append(a)
+        if a[2] == "jacket" and b[1] > 0.04 and a[1] > 0.04:
+            n = max(1, int(round((b[0] - a[0]) / step)))
+            out += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, a[2]) for i in range(1, n)]
+    return out + [profile[-1]]
+
+
+def creases(y, t, seed):
+    """Creases of heavy work cloth, metres (at most about 4 mm in, 2 mm out): two families of slanting folds that cross,
+    sharp in the valley and round on the crest, coming and going along the sleeve."""
+    f = 0.0
+    for turns, pitch, amp, ph in ((2, 48.0, 0.0024, 0.0), (-1, 67.0, 0.0024, 2.1), (3, -33.0, 0.0012, 4.0)):
+        w = math.sin(turns * t + y * pitch + ph + seed + 0.7 * math.sin(t + seed))
+        gate = 0.55 + 0.45 * math.sin(t * 1.0 + y * 31.0 + ph * 1.7 + seed)
+        f += amp * gate * (0.5 - 1.5 * (1.0 - abs(w)) ** 1.3)
+    return f
 
 
 def tape(y0, r):
@@ -595,16 +649,21 @@ def tape(y0, r):
 def revolve(cg, profile, length, sides, fold=None):
     """Rings round +y from a profile [(y metres, radius, part of the band after it)]; radius 0 is a pole. y is divided
     by length (the joint-to-joint span becomes 0..1). fold(y, theta) adds metres; theta from +z towards +x."""
+    shade = cg.bm.verts.layers.float.new("shade")
     rings = []
     for y, r, _ in profile:
         if r <= 0:
-            rings.append([cg.v((0.0, y / length, 0.0))])
+            pole = cg.v((0.0, y / length, 0.0))
+            pole[shade] = FOLD_BASE
+            rings.append([pole])
             continue
         ring = []
         for j in range(sides):
             t = 2.0 * math.pi * j / sides
             rr = r + (fold(y, t) if fold else 0.0)
-            ring.append(cg.v((math.sin(t) * rr, y / length, math.cos(t) * rr)))
+            vert = cg.v((math.sin(t) * rr, y / length, math.cos(t) * rr))
+            vert[shade] = FOLD_BASE + (rr - r) / 0.0048        # deep creases darker, crests lighter
+            ring.append(vert)
         rings.append(ring)
     for i in range(len(rings) - 1):
         r0, r1, part = rings[i], rings[i + 1], profile[i][2]
@@ -632,12 +691,13 @@ def upper_arm():
     def fold(y, t):
         crook = max(0.0, -math.cos(t))                 # the inside of the elbow (-z)
         f = 0.0
-        if 0.0 < y < 0.12 or 0.18 < y < 0.30:
-            f += 0.0008 * math.sin(3 * t + y * 23.0) * smooth(0.0, 0.05, y)
+        if 0.0 < y < 0.32:
+            # The tape is sewn on and stiffer: the creases run on under it, much weaker.
+            f += creases(y, t, 0.0) * smooth(0.0, 0.04, y) * (0.3 if 0.124 < y < 0.176 else 1.0)
         if 0.24 < y < 0.31:
             f += 0.0022 * crook * math.sin((y - 0.24) / 0.07 * math.pi * 2.0)
         return f
-    revolve(cg, prof, UPPER_LEN, SLEEVE_SIDES, fold)
+    revolve(cg, densify(prof), UPPER_LEN, SLEEVE_SIDES, fold)
     return finish("UpperArm", cg.bm, smooth_angle=70)
 
 
@@ -660,14 +720,14 @@ def forearm():
     def fold(y, t):
         crook = max(0.0, -math.cos(t))
         f = 0.0
-        if 0.0 < y < 0.06 or 0.115 < y < h - 0.040:
-            f += 0.0008 * math.sin(3 * t + 1.3 + y * 19.0) * smooth(0.0, 0.04, y)
+        if 0.0 < y < h - 0.030:
+            f += creases(y, t, 1.3) * smooth(0.0, 0.03, y) * smooth(h - 0.030, h - 0.045, y) * (0.3 if 0.061 < y < 0.113 else 1.0)
         if y < 0.045:
             f += 0.0016 * crook * math.sin(y / 0.045 * math.pi)
         if h - 0.036 < y < h - 0.006:
             f += 0.0012 * math.sin(4 * t + 0.6 + y * 40.0)          # gathered above the rolled hem
         return f
-    revolve(cg, prof, FORE_LEN, SLEEVE_SIDES, fold)
+    revolve(cg, densify(prof), FORE_LEN, SLEEVE_SIDES, fold)
     return finish("Forearm", cg.bm, smooth_angle=70)
 
 
